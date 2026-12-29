@@ -34,6 +34,7 @@ view((data, kit) => {
       <div class="bar"><div class="walk"><button type="button" data-focus="prev" aria-label="Previous step" disabled=${at === 0} onclick=${to(at - 1)}>←</button><button type="button" data-focus="next" aria-label="Next step" disabled=${at === flow.steps.length - 1} onclick=${to(at + 1)}>→</button><span class="soft small num">Step ${at + 1} of ${flow.steps.length}</span></div>${how.bar}</div>
       ${how.on === "all" ? html`<ol class="all">${flow.steps.map((s, i) => html`<li><button type="button" class=${`no ${s.status ?? "same"}`} aria-label=${`Go to step ${i + 1}`} onclick=${() => setAt(i)}>${i + 1}</button><div><p>${words(s.does)} <span class="soft small">${layer(s.layer).name}</span></p>${s.file && kit.code(s, { onlyFocus: true })}</div></li>`)}</ol>`
       : html`<div class="step"><div class="says"><p class="soft small">${layer(step.layer).name} · ${step.part} ${kit.mark(step.status)}</p><h2>${words(step.does)}</h2>${step.why && html`<p>${words(step.why)}</p>`}
+        ${flow.steps[at + 1] && html`<button type="button" class="then" data-focus="then" onclick=${to(at + 1)}><span class="small">Next</span> ${words(flow.steps[at + 1].does)}</button>`}
         ${step.data && html`<div class="card carries"><h3>${step.data.name}</h3>${kit.value(step.data.value, before)}</div>`}</div>
         ${step.file ? kit.code(step) : html`<p class="soft none">This happens outside this repository, so there is no code to show.</p>`}</div>`}
     </div>`;
@@ -44,7 +45,7 @@ view((data, kit) => {
     const used = layers.filter((l) => flow.steps.some((s) => s.layer === l.id));
     const n = flow.steps.length, row = 62, left = 118;
     const y = (s) => used.findIndex((l) => l.id === s.layer) * row + 29;
-    const el = html`<div class="score" data-keep="score"><div class="sheet" style=${`height:${used.length * row}px;min-width:${left + n * 92}px`}>
+    const el = html`<div class="score" data-keep="score"><div class="sheet" style=${`height:${used.length * row}px;min-width:${left + n * 82}px`}>
       ${used.map((l, i) => html`<div class="lane" style=${`top:${i * row}px;height:${row}px`}><span title=${l.what ?? ""}>${l.name}</span></div>`)}
       <svg aria-hidden="true"></svg>
       ${flow.steps.map((s, i) => html`<button type="button" class=${`stop ${s.status ?? "same"}${i < at ? " past" : ""}`} data-focus=${`stop-${i}`} aria-current=${i === at ? "step" : false} style=${`top:${y(s)}px;left:calc(${left}px + (100% - ${left}px) * ${(i + 0.5) / n})`} onclick=${() => setAt(i)}><b>${i + 1}</b><span>${s.part}</span></button>`)}
@@ -58,6 +59,8 @@ view((data, kit) => {
         return `<path class="${i < at ? "past" : ""}${s.wait ? " later" : ""}" d="M${x1} ${y1}C${mid} ${y1} ${mid} ${y2} ${x2} ${y2}"/>`;
       }).join("");
     }).observe(sheet);
+    // Where the whole path doesn't fit, keep the current step in sight.
+    requestAnimationFrame(() => { const s = el.querySelector("[aria-current]"); if (s && el.scrollWidth > el.clientWidth && (s.offsetLeft - 60 < el.scrollLeft + left || s.offsetLeft + 60 > el.scrollLeft + el.clientWidth)) el.scrollLeft = s.offsetLeft - el.clientWidth / 2; });
     return el;
   }
 
@@ -141,6 +144,9 @@ const css = `
 .step { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 24px; align-items: start; }
 .says { display: grid; gap: 8px; }
 .says h2 { text-wrap: pretty; }
+.then { text-align: left; border: 0; background: none; padding: 0; cursor: pointer; color: var(--soft); font: inherit; font-size: 14px; line-height: 1.4; text-wrap: pretty; }
+.then span { margin-right: 4px; font-weight: 550; }
+.then:hover { color: var(--ink); }
 .carries { margin-top: 8px; padding: 10px 0; overflow: hidden; }
 .carries h3 { padding: 0 14px 6px; font-size: 13px; font-weight: 500; color: var(--soft); }
 .none { padding: 14px 0; }

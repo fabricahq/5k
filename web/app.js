@@ -49,6 +49,8 @@ addEventListener("message", async (e) => {
     f.contentWindow?.postMessage({ id: m.id, answer }, "*");
   } else if (m.open && /^[\w.-]+$/.test(m.open) && review) location.href = `/r/${review}/${m.open}`;
   else if (typeof m.copy === "string") copy(m.copy);
+  // A view that fails says so itself. The request to mend it is one click away.
+  else if (typeof m.trouble === "string" && $("#ask-text") && !$("#ask-text").value) $("#ask-text").value = `The section doesn't draw: ${m.trouble.slice(0, 300)}. Fix it.`;
 });
 
 async function copy(text) {

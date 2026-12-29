@@ -256,7 +256,7 @@
   }
 
   let draw = null, keys = {};
-  function trouble(err) { root.replaceChildren(html`<div class="k-trouble"><strong>This section's view has a mistake.</strong><pre>${err?.stack ?? String(err)}</pre></div>`); }
+  function trouble(err) { root.replaceChildren(html`<div class="k-trouble"><strong>This section's view has a mistake.</strong><pre>${err?.stack ?? String(err)}</pre></div>`); parent.postMessage({ trouble: String(err?.message ?? err) }, "*"); }
   function render() {
     if (!draw) return;
     const y = scrollY, x = [...document.querySelectorAll("[data-keep]")].map((e) => [e.dataset.keep, e.scrollLeft, e.scrollTop]);

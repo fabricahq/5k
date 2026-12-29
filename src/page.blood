@@ -100,8 +100,8 @@ fn review_row(r: Review, now: i64) -> html.Html {
     let state = match standing {
         "running" => html"<span class=\"state go\">${icon("working")}$made of $all sections</span>"
         "quiet" => html"<span class=\"state care\">${icon("quiet")}Stopped at $made of $all</span>"
-        "ready" => html"<span class=\"state go\"><i class=\"dot\"></i>Ready to read</span>"
-        _ => html"<span class=\"state soft\">Read</span>"
+        // The heading above already says that these are ready, or read.
+        _ => html"<span></span>"
     }
     let number = if r.pull > 0 { html"<span>#${r.pull}</span>" } else { html"" }
     let looks = if r.looks > 1 { html"<span>look ${r.looks}</span>" } else { html"" }
