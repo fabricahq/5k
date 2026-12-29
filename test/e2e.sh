@@ -196,6 +196,11 @@ post /api/section/loose-ends/on >/dev/null; has "and on again" "$(cat "$T/lib/se
 post /api/section/loose-ends/up >/dev/null; is "and moved" "$(tail -1 "$T/lib/sections/order")" risky-words
 is "each is saved" "$(git -C "$T/lib" status --porcelain -uno)" ""
 
+# An installed copy of the skill runs the checkout's command, and says what to do when there is none.
+mkdir -p "$T/copy"; cp "$root/skills/5k-pr-review/run" "$T/copy/run"; mkdir -p "$T/lib/build"; cp "$T/lib/5k" "$T/lib/build/5k-pr-review"
+echo "$T/lib/sections" >"$T/home/library"; has "a copy of the skill finds the checkout" "$(FIVEK_ALONE=1 FIVEK_HOME="$T/home" "$T/copy/run" sections --home "$T/home" --library "$T/lib/sections")" "how-it-works"
+has "or says how to set it up" "$(FIVEK_HOME="$T/none" "$T/copy/run" sections 2>&1 || true)" "git clone https://github.com/fabricahq/5k"
+
 # Every official section draws its own example, and its code parses.
 for s in "$root"/sections/*/; do s=$(basename "$s"); [ -f "$root/sections/$s/section.md" ] || continue; jq -e . "$root/sections/$s/example.json" >/dev/null && ok || no "$s: example.json"; has "$s: example frame" "$(curl -s "$url/frame/example/$s")" "/view/example/$s"; done
 chrome="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"

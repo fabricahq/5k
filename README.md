@@ -1,4 +1,14 @@
-# 5k-pr-review
+# 5k
+
+Tools for building software with agents, from [Fabrica](https://fabricahq.com). They have one app on your Mac and one checkout, so a change you make to one is in use everywhere at once.
+
+| Tool | |
+| --- | --- |
+| [5k-pr-review](skills/5k-pr-review/SKILL.md) | See what a change does before you read its lines |
+
+`5k-code-review`, `5k-retro` and `5k-grill-me` still live in [Fabrica's public library](https://github.com/fabricahq/public-library) and will move here.
+
+## 5k-pr-review
 
 See what a change does before you read its lines. Ask your agent for a review of a pull request, a branch, or work you haven't committed yet, and read it in a local app while it is written. When a section doesn't help you, say what should be different, and it is, for every review from then on.
 
@@ -22,7 +32,8 @@ Written in [Blood](https://blood-lang.org).
 You need macOS on Apple silicon, Blood 0.0.26, the Xcode Command Line Tools, `git`, `gh` and `claude`.
 
 ```sh
-scripts/build-app.sh --install    # the app, and the skill in ~/.claude/skills
+git clone https://github.com/fabricahq/5k ~/.5k
+~/.5k/scripts/build-app.sh --install    # the app, and the skill in ~/.claude/skills
 ```
 
 Then, in any repository, ask for `/5k-pr-review`. Without `--install` it only builds `build/5k-pr-review.app`, which runs from here. Without the app, `build/5k-pr-review serve` shows the same pages at http://localhost:8155.
@@ -33,7 +44,7 @@ Then, in any repository, ask for `/5k-pr-review`. Without `--install` it only bu
 
 **From any agent.** Tell it what you want. A section is a folder of three files, [`sections/KIT.md`](sections/KIT.md) describes them, and an open page follows every edit within two seconds.
 
-What you keep is a commit in this checkout, and every review on this Mac uses it from then on. Push it to share it.
+What you keep is a commit in this checkout, and every review on this Mac uses it from then on. Push it to share it, and pull to get what others changed.
 
 ## Ask the thread
 
@@ -70,7 +81,8 @@ sections/   the official sections, and the list of those in use
 src/        the command and the app's server
 web/        the app's own look, and the kit that views are drawn with
 desktop/    the Mac window
-skill/      what an agent reads
+skills/     what an agent reads
+tools/      the skeptic: three models that look for a simpler way
 test/       the end-to-end test
 ```
 
@@ -88,3 +100,7 @@ Sections and everything in `web/` need no build. The icons in `web/icons.tsv` ar
 - **Blood is an early release** and changes without notice. `package.blood` pins the version.
 - **Only Claude writes drafts** from inside the app. Any agent can write reviews and edit sections.
 - **Pages stay on this Mac.** Nothing is published, and nobody else can open them.
+
+## License
+
+[MIT](LICENSE.md). The icons are Lucide's, under [their own](web/icons.LICENSE).

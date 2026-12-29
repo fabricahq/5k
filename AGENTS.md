@@ -1,4 +1,4 @@
-# Working on 5k-pr-review
+# Working on 5k
 
 Read the [README](README.md) first. To change what a review shows, read [`sections/KIT.md`](sections/KIT.md) and edit that section's folder; nothing else needs to change.
 

@@ -28,5 +28,5 @@ cp -R "$app" /Applications/
 skill="$HOME/.claude/skills/5k-pr-review"
 if [ -e "$skill" ] && [ ! -L "$skill" ]; then echo "$skill is already there and isn't a link, so it was left alone." >&2; exit 1; fi
 mkdir -p "$HOME/.claude/skills"
-ln -sfn "$PWD/skill" "$skill"
+ln -sfn "$PWD/skills/5k-pr-review" "$skill"
 echo "Installed /Applications/5k-pr-review.app and $skill"

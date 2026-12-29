@@ -1,0 +1,26 @@
+#!/bin/sh
+# Runs the 5k command. This file may be a copy, installed in a project, so it asks where the checkout is instead of
+# assuming it sits in one. That way every copy, however old, runs the newest command and sections on this computer.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd -P)
+home="${FIVEK_HOME:-$HOME/Library/Application Support/5k-pr-review}"
+root=""
+[ ! -f "$here/../../sections/order" ] || root=$(cd "$here/../.." && pwd -P)
+if [ -z "$root" ] && [ -f "$home/library" ]; then
+  library=$(cat "$home/library")
+  [ ! -f "$library/order" ] || root=$(dirname "$library")
+fi
+if [ -z "$root" ]; then
+  echo "5k isn't set up on this computer. It takes a minute, on a Mac with Apple silicon:" >&2
+  echo "  git clone https://github.com/fabricahq/5k ~/.5k && ~/.5k/scripts/build-app.sh --install" >&2
+  exit 1
+fi
+command="$root/build/5k-pr-review"
+if [ ! -x "$command" ]; then
+  PATH="$HOME/.blood/bin:$PATH"
+  mkdir -p "$root/build"
+  (cd "$root" && blood build fivek.main -o build/5k-pr-review >&2)
+fi
+# The app's pages have to answer for the addresses this prints to work. Tests set FIVEK_ALONE, to start nothing.
+[ -n "${FIVEK_ALONE:-}" ] || curl -sf -o /dev/null --max-time 2 http://localhost:8155/api/stamp || nohup "$command" serve >"$root/build/serve.log" 2>&1 </dev/null &
+FIVEK_RUN="$here/run" exec "$command" "$@"
