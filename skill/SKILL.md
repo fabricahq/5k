@@ -41,6 +41,7 @@ Sections are folders: `section.md` (the steps), `view.js` (how it looks) and `ex
 2. Edit the files. An open page shows the change within two seconds, on the real review.
    - For every review: the checkout's `sections/`. The file `order` lists the sections in use, one to a line. Take a line out to turn a section off.
    - For one repository only: `.fabrica/5k-pr-review/sections/ID/` in that repository. Put there only the files that differ from the official ones.
+   - A section's `icon` is any name from [Lucide](https://lucide.dev); `web/icons.tsv` in the checkout has them all, with words to search by.
 3. If the view needs something new, add it to the steps and to the example, and `put` the current review's section again with it.
 4. Commit the checkout once the person is happy, one commit for each change. In somebody's repository, leave the commit to them.
 

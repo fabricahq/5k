@@ -73,7 +73,7 @@ scripts/dev.sh      # build and restart the app at http://localhost:8155
 test/e2e.sh         # about ten seconds; it uses its own folder and a stand-in for claude
 ```
 
-Sections and everything in `web/` need no build.
+Sections and everything in `web/` need no build. The icons in `web/icons.tsv` are [Lucide](https://lucide.dev)'s, under the license beside them; `scripts/icons.sh VERSION` fetches a newer set.
 
 ## Limits
 

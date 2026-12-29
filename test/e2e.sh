@@ -29,7 +29,7 @@ case "$ask" in
   *"please fail"*) say error_during_execution true "Out of credit"; exit 1 ;;
   *"point nowhere"*) echo '{"look":[{"file":"gone.ts","from":1,"to":2}]}' >data.json; say success false "Done"; exit 0 ;;
   *"isn't there"*|*"aren't there"*) echo '{"now":"Mended"}' >data.json; say success false "Mended it." ;;
-  *"Add a new section"*) printf -- '---\ntitle: Risky words\nasks: Which words?\n---\nList them.\n' >section/section.md; echo 'view((d, kit) => kit.html`<p>risky</p>`);' >section/view.js; echo '{"words":[]}' >section/example.json; echo '{"words":["drop"]}' >data.json; say success false "Added it." ;;
+  *"Add a new section"*) printf -- '---\ntitle: Risky words\nicon: siren\nasks: Which words?\n---\nList them.\n' >section/section.md; echo 'view((d, kit) => kit.html`<p>risky</p>`);' >section/view.js; echo '{"words":[]}' >section/example.json; echo '{"words":["drop"]}' >data.json; say success false "Added it." ;;
   *) echo "// asked: changed" >>section/view.js; say success false "Changed it." ;;
 esac
 C
@@ -130,6 +130,13 @@ sleep 1; post /api/ask/$R '{"section":"choices","text":"point nowhere"}' >/dev/n
 has "before anyone sees it" "$(cat "$d/work/data.json")" Mended; post "/api/draft/$(basename "$d")/discard" >/dev/null
 
 post /api/ask/$R '{"text":"Risky words"}' >/dev/null; d=$(latest new); is "a new section" "$(settle "$d")" ready
+siren=$(grep '^siren	' "$root/web/icons.tsv" | cut -f3)
+has "a draft shows the icon it chose" "$(curl -s $url/r/$R/gist)" "$siren"
+has "Claude can search the icons" "$(cat "$d/work/icons.txt")" "siren: "
+cp "$d/work/section/section.md" "$T/risky.md"; sed -i '' 's/icon: siren/icon: no-such-icon/' "$d/work/section/section.md"
+post /api/ask/$R "{\"draft\":\"$(basename "$d")\",\"text\":\"More\"}" >/dev/null; is "an icon that isn't there is sent back" "$(settle "$d")" failed
+has "with the reason" "$(jq -r '.said[-1].text' "$d/draft.json")" 'no icon called "no-such-icon"'
+cp "$T/risky.md" "$d/work/section/section.md"; post /api/ask/$R "{\"draft\":\"$(basename "$d")\",\"text\":\"More\"}" >/dev/null; settle "$d" >/dev/null
 post "/api/draft/$(basename "$d")/keep" >/dev/null
 is "joins the end of the list" "$(tail -1 "$T/lib/sections/order")" risky-words
 has "and this review" "$(curl -s $url/r/$R)" "Risky words"

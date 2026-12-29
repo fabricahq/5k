@@ -48,6 +48,12 @@ pub fn icon(name: str) -> html.Html {
     html.Html.raw_trusted("<svg class=\"i\" viewBox=\"0 0 16 16\" aria-hidden=\"true\">$d</svg>")
 }
 
+/// A section's icon: one of ours, or one from the big set, which is drawn on a finer grid.
+fn section_icon(s: Section) -> html.Html {
+    if s.drawing.is_empty() { return icon(s.icon) }
+    html.Html.raw_trusted("<svg class=\"i fine\" viewBox=\"0 0 24 24\" aria-hidden=\"true\">${s.drawing}</svg>")
+}
+
 pub fn shell(title: str, side: html.Html, body: html.Html, stamp: str) -> html.Html {
     html"""
 <!DOCTYPE html>
@@ -149,9 +155,9 @@ pub fn review_page(o: Open) -> html.Html {
         if on { here = .Some(s.clone()) }
         let part = r.part(s.id)
         let off = if part.state == "skipped" { "faint" } else { "" }
-        nav.push(html"<a class=\"$off\" href=\"/r/${r.id}/${s.id}\" aria-current=\"${if on { "page" } else { "false" }}\">${icon(s.icon)}<span>${s.title}</span>${part_mark(part, r)}</a>")
+        nav.push(html"<a class=\"$off\" href=\"/r/${r.id}/${s.id}\" aria-current=\"${if on { "page" } else { "false" }}\">${section_icon(s)}<span>${s.title}</span>${part_mark(part, r)}</a>")
     }
-    for d in o.drafts { if d.section.is_empty() { nav.push(html"<a href=\"/r/${r.id}/new.${d.id}\" aria-current=\"${if o.on == "new.${d.id}" { "page" } else { "false" }}\">${icon("add")}<span>${o.made_title(d)}</span><span class=\"st go\">${icon(if d.state == "working" { "working" } else { "edit" })}</span></a>") } }
+    for d in o.drafts { if d.section.is_empty() { nav.push(html"<a href=\"/r/${r.id}/new.${d.id}\" aria-current=\"${if o.on == "new.${d.id}" { "page" } else { "false" }}\">${o.made_icon(d)}<span>${o.made_title(d)}</span><span class=\"st go\">${icon(if d.state == "working" { "working" } else { "edit" })}</span></a>") } }
     let where = if r.pull > 0 { html"<a class=\"out\" href=\"${r.url}\" target=\"_blank\" rel=\"noopener\">#${r.pull} on GitHub ${icon("out")}</a>" } else { html"<span class=\"code\">${r.branch}</span>" }
     let (made, all) = tally(r)
     let standing = match r.standing(o.now) { "running" => html"<p class=\"state go\">${icon("working")}Writing, $made of $all</p>", "quiet" => html"<p class=\"state care\">${icon("quiet")}Stopped at $made of $all</p>", _ => html"" }
@@ -196,6 +202,8 @@ ${change_panel(o, s.id, s.title, mine)}
 
 /// What a section that is being added calls itself, once it does.
 fn Open.made_title(o: Open, d: Draft) -> str { for s in o.made { if s.id == d.id { return s.title.clone() } }; "New section" }
+
+fn Open.made_icon(o: Open, d: Draft) -> html.Html { for s in o.made { if s.id == d.id { return section_icon(s) } }; icon("add") }
 
 fn new_section(o: Open) -> html.Html {
     let mine: Option<Draft> = .None
@@ -249,9 +257,9 @@ pub fn sections_page(on: [Section], off: [Section], history: [Change], library: 
     let last = on.len
     for i in 0..on.len {
         let s = on[i].clone()
-        rows.push(html"<div class=\"row\"><span class=\"mark\">${icon(s.icon)}</span><a class=\"t\" href=\"/sections/${s.id}\">${s.title}</a><span class=\"acts\"><button type=\"button\" title=\"Move up\" aria-label=\"Move ${s.title} up\" data-post=\"/api/section/${s.id}/up\" ${html.flag("disabled", i == 0)}>${icon("up")}</button><button type=\"button\" title=\"Move down\" aria-label=\"Move ${s.title} down\" data-post=\"/api/section/${s.id}/down\" ${html.flag("disabled", i + 1 == last)}>${icon("down")}</button><button type=\"button\" title=\"Turn off\" aria-label=\"Turn off ${s.title}\" data-post=\"/api/section/${s.id}/off\">${icon("off")}</button></span><span class=\"m\">${s.asks}</span></div>")
+        rows.push(html"<div class=\"row\"><span class=\"mark\">${section_icon(s)}</span><a class=\"t\" href=\"/sections/${s.id}\">${s.title}</a><span class=\"acts\"><button type=\"button\" title=\"Move up\" aria-label=\"Move ${s.title} up\" data-post=\"/api/section/${s.id}/up\" ${html.flag("disabled", i == 0)}>${icon("up")}</button><button type=\"button\" title=\"Move down\" aria-label=\"Move ${s.title} down\" data-post=\"/api/section/${s.id}/down\" ${html.flag("disabled", i + 1 == last)}>${icon("down")}</button><button type=\"button\" title=\"Turn off\" aria-label=\"Turn off ${s.title}\" data-post=\"/api/section/${s.id}/off\">${icon("off")}</button></span><span class=\"m\">${s.asks}</span></div>")
     }
-    let spare: Vec<html.Html> = [html"<div class=\"row\"><span class=\"mark\">${icon(s.icon)}</span><a class=\"t\" href=\"/sections/${s.id}\">${s.title}</a><span class=\"acts\"><button type=\"button\" class=\"wide\" data-post=\"/api/section/${s.id}/on\">Turn on</button></span><span class=\"m\">${s.asks}</span></div>" for s in off]
+    let spare: Vec<html.Html> = [html"<div class=\"row\"><span class=\"mark\">${section_icon(s)}</span><a class=\"t\" href=\"/sections/${s.id}\">${s.title}</a><span class=\"acts\"><button type=\"button\" class=\"wide\" data-post=\"/api/section/${s.id}/on\">Turn on</button></span><span class=\"m\">${s.asks}</span></div>" for s in off]
     let more = if off.len > 0 { html"<section class=\"group\"><h2>Turned off<span class=\"n\">${off.len}</span></h2><div class=\"rows\">$spare</div></section>" } else { html"" }
     shell("Sections - 5k-pr-review", front_side("sections", reviews, now), html"""
 <main id="main"><div class="page"><h1>Sections</h1><p class="lead">What every review is made of, in this order. To change one, open it in a review and say what should be different, or have any agent edit its folder.</p>

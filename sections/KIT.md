@@ -9,7 +9,7 @@ A section is a folder:
 ```yaml
 ---
 title: How it works        # two or three plain words
-icon: flow                 # gist flow data plug screen fork proof loose section book shield grid file folder eye warn settings
+icon: timer                # any name from https://lucide.dev, one that says what the section is about and no other section has
 asks: What happens when it runs, and what is different from before?
 when: [migrations/, .sql]  # optional: applies only when a changed path contains one of these
 ---

@@ -13,6 +13,8 @@ pub struct Section {
     pub id: str
     pub title: str = ""
     pub icon: str = "section"
+    /// The drawing `icon` names, when it is one of the many in web/icons.tsv.
+    pub drawing: str = ""
     /// The one question it answers. The page shows it beside the title.
     pub asks: str = ""
     /// It applies only when a changed path contains one of these.
@@ -67,7 +69,18 @@ pub fn front(text: str) -> (str, str) {
 /// The file to use for a section: the repository's own if it has one, and otherwise the library's.
 fn pick(own: str, official: str, name: str) -> str needs { std.sys.Fs } { if exists("$own/$name") { "$own/$name" } else if exists("$official/$name") { "$official/$name" } else { "" } }
 
-pub fn section_from(id: str, own: str, official: str) -> Option<Section> needs { std.sys.Fs } {
+/// The names drawn in page.blood for the official sections. They win over an icon of the same name.
+pub const OWN_ICONS: [str; 9] = ["gist", "flow", "data", "plug", "screen", "fork", "proof", "loose", "section"]
+
+/// The drawing of an icon by its name, or nothing when there is no such icon.
+pub fn Place.drawing(p: Place, name: str) -> str needs { std.sys.Fs } {
+    if !is_name(name) { return "" }
+    let all = "\n${read("${p.web}/icons.tsv")}"
+    let at = all.find("\n$name\t") catch { std.NotFound { .. } => return "" }
+    after_last(before(all[at + 1..all.len()].clone(), "\n"), "\t")
+}
+
+pub fn Place.section_from(p: Place, id: str, own: str, official: str) -> Option<Section> needs { std.sys.Fs } {
     let file = pick(own, official, "section.md")
     if file.is_empty() { return .None }
     let (head, body) = front(read(file))
@@ -76,6 +89,8 @@ pub fn section_from(id: str, own: str, official: str) -> Option<Section> needs {
     let root = doc.doc_root(0) ?? return .Some(s)
     if !field(doc, root, "title").is_empty() { s.title = field(doc, root, "title") }
     if !field(doc, root, "icon").is_empty() { s.icon = field(doc, root, "icon") }
+    for name in OWN_ICONS { if name == s.icon { s.drawing = "own" } }
+    s.drawing = if s.drawing == "own" { "" } else { p.drawing(s.icon) }
     s.asks = field(doc, root, "asks")
     s.when = list_field(doc, root, "when")
     .Some(s)
@@ -91,10 +106,11 @@ fn folders(dir: str) -> Vec<str> needs { std.sys.Fs } {
 }
 
 /// The library's sections that are turned off: their folder is there but `order` doesn't list them.
-pub fn library_spare(library: str) -> Vec<Section> needs { std.sys.Fs } {
+pub fn Place.library_spare(p: Place) -> Vec<Section> needs { std.sys.Fs } {
+    let library = p.library.clone()
     let on = library_order(library)
     let out: Vec<Section> = []
-    for id in folders(library) { if !on.contains(id) { if section_from(id, "", "$library/$id") is .Some(s) { out.push(s.clone()) } } }
+    for id in folders(library) { if !on.contains(id) { if p.section_from(id, "/nowhere", "$library/$id") is .Some(s) { out.push(s.clone()) } } }
     out
 }
 
@@ -106,14 +122,14 @@ pub fn Place.sections(p: Place, repo_dir: str) -> Vec<Section> needs { std.sys.F
     for id in library_order(p.library) { if !ids.contains(id) { ids.push(id.clone()) } }
     for id in folders(mine) { if !ids.contains(id) { ids.push(id.clone()) } }
     let out: Vec<Section> = []
-    for id in ids { if !set.off.contains(id) { if section_from(id, "$mine/$id", "${p.library}/$id") is .Some(s) { out.push(s.clone()) } } }
+    for id in ids { if !set.off.contains(id) { if p.section_from(id, "$mine/$id", "${p.library}/$id") is .Some(s) { out.push(s.clone()) } } }
     out
 }
 
 pub fn Place.section(p: Place, repo_dir: str, id: str) -> Option<Section> needs { std.sys.Fs } {
     if !is_name(id) { return .None }
     let mine = if repo_dir.is_empty() { "/nowhere" } else { "${own_dir(repo_dir)}/sections" }
-    section_from(id, "$mine/$id", "${p.library}/$id")
+    p.section_from(id, "$mine/$id", "${p.library}/$id")
 }
 
 /// What a section's data was written to. When it changes, what was written before is due again.

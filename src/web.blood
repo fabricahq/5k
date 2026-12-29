@@ -92,7 +92,7 @@ fn stamp_for(p: Place, path: str, now: i64) -> str needs { std.sys.Fs, std.sys.P
         parts.push(r.standing(now))
         for d in p.drafts(id) { parts.push(std.json.encode(d)); if d.state == "working" { parts.push(p.doing(d)) } }
         let on = if bits.len() > 3 { bits[3].clone() } else { "" }
-        for s in p.sections(r.dir) { parts.push(s.recipe_mark()); parts.push("${s.id}${s.title}${s.asks}"); if s.id == on || on.is_empty() { parts.push(sha256(read(s.view))); parts.push(sha256(read("${p.review_dir(id)}/parts/${s.id}.json"))) } }
+        for s in p.sections(r.dir) { parts.push(s.recipe_mark()); parts.push("${s.id}${s.title}${s.asks}${s.icon}"); if s.id == on || on.is_empty() { parts.push(sha256(read(s.view))); parts.push(sha256(read("${p.review_dir(id)}/parts/${s.id}.json"))) } }
     } else {
         for r in p.reviews() { parts.push("${r.id}${r.touched}${r.seen}${r.standing(now)}${std.json.encode(r.parts)}") }
         parts.push(read("${p.library}/order"))
@@ -150,7 +150,7 @@ fn show(w: Web, req: http.Request) -> http.Response needs { std.sys.Fs, std.sys.
             }
             http.Response.html(200, review_page(Open { review: r.clone(), sections, on: on.clone(), drafts, doing, now: t, stamp: stamp_for(p, "/r/$a/$on", t), frame, draft_frame, behind: behind(r), made }))
         }
-        4 => http.Response.html(200, sections_page(p.sections("").view_of(), library_spare(p.library).view_of(), p.history(".", 12).view_of(), p.library, t, p.reviews().view_of(), stamp_for(p, "/sections", t)))
+        4 => http.Response.html(200, sections_page(p.sections("").view_of(), p.library_spare().view_of(), p.history(".", 12).view_of(), p.library, t, p.reviews().view_of(), stamp_for(p, "/sections", t)))
         5 => {
             let .Some(s) = p.section("", a) else { return http.Response.html(404, missing_page(p.reviews().view_of(), t)) }
             let frame = if s.example.is_empty() { "" } else { frame_url(p, "example", s, read(s.example), "") }

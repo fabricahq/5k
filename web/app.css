@@ -26,9 +26,13 @@ h2 { font-size: 15px; font-weight: 600; }
 .small { font-size: 13px; }
 .code { font-family: var(--mono); font-size: 12px; }
 .i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+/* The big set is drawn on 24 units instead of 16. This makes its lines as heavy as ours. */
+.i.fine { stroke-width: 2.25; }
 .turning { transform-origin: 8px 8px; animation: turn 1.1s linear infinite; }
 @keyframes turn { to { transform: rotate(360deg); } }
-@media (prefers-reduced-motion: reduce) { .turning { animation-duration: 6s; } }
+@media (prefers-reduced-motion: reduce) { /* The big set is drawn on 24 units instead of 16. This makes its lines as heavy as ours. */
+.i.fine { stroke-width: 2.25; }
+.turning { animation-duration: 6s; } }
 .skip:not(:focus) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .skip:focus { position: fixed; top: 8px; left: 8px; background: var(--card); padding: 8px 12px; z-index: 9; }
 :focus-visible { outline: 2px solid var(--go); outline-offset: 2px; border-radius: 6px; }
