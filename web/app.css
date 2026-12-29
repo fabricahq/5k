@@ -140,14 +140,25 @@ button.soft:hover, button.soft[aria-expanded="true"] { background: color-mix(in 
 button:disabled { opacity: 0.4; cursor: default; }
 
 /* Changing a section */
-#change { grid-column: 3; width: 340px; height: 100%; overflow-y: auto; border-left: 1px solid var(--line); background: var(--card); padding: 18px 18px 24px; }
-#change .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+.panel { grid-column: 3; width: 340px; height: 100%; overflow-y: auto; border-left: 1px solid var(--line); background: var(--card); padding: 18px 18px 24px; }
+.panel .head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
 .x { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 7px; background: none; color: var(--soft); cursor: pointer; }
 .x:hover { background: var(--wash); color: var(--ink); }
 .talk { display: grid; gap: 12px; }
 .talk:not(:empty) { margin-bottom: 16px; }
 .talk .you { background: var(--wash); border-radius: 10px; padding: 9px 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .talk .claude > * + * { margin-top: 8px; }
+.talk .claude ul, .talk .claude ol { list-style: disc; padding-left: 17px; display: grid; gap: 4px; }
+.talk .claude ol { list-style: decimal; }
+.talk .claude li::marker { color: var(--soft); }
+.talk .claude a { text-decoration: underline; text-underline-offset: 3px; }
+.talk .claude pre { overflow-x: auto; background: var(--wash); border-radius: 8px; padding: 8px 10px; }
+.who { margin: -6px 0 14px; color: var(--soft); }
+.who .out { white-space: normal; }
+.does { display: flex; gap: 8px; flex: none; }
+.send { display: flex; gap: 8px; } .send .go { flex: 1; }
+.pick { margin-top: 14px; font-size: 13px; } .pick summary { cursor: pointer; color: var(--soft); }
+#pick-list { margin-top: 6px; display: grid; } #pick-list button { border: 0; background: none; text-align: left; padding: 6px 8px; border-radius: 7px; cursor: pointer; } #pick-list button:hover { background: var(--wash); }
 .talk code { font: 12.5px var(--mono); }
 .talk .doing { display: flex; gap: 8px; align-items: center; color: var(--soft); }
 .talk .doing .i { color: var(--go); }
@@ -158,10 +169,10 @@ button:disabled { opacity: 0.4; cursor: default; }
 .seg { display: flex; width: 100%; padding: 2px; border-radius: 8px; background: var(--wash); }
 .seg button { flex: 1; border: 0; background: none; padding: 5px 10px; border-radius: 6px; cursor: pointer; color: var(--soft); font-weight: 500; }
 .seg button[aria-pressed="true"] { background: var(--card); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
-#ask { display: grid; gap: 12px; }
-#ask textarea { width: 100%; resize: vertical; font: inherit; color: inherit; background: var(--paper); border: 1px solid var(--line); border-radius: 9px; padding: 9px 11px; field-sizing: content; min-height: 60px; max-height: 40vh; }
-#ask textarea::placeholder { color: var(--soft); opacity: 1; }
-#ask textarea:focus { outline: 2px solid var(--go); outline-offset: -1px; }
+.ask { display: grid; gap: 12px; }
+.ask textarea { width: 100%; resize: vertical; font: inherit; color: inherit; background: var(--paper); border: 1px solid var(--line); border-radius: 9px; padding: 9px 11px; field-sizing: content; min-height: 60px; max-height: 40vh; }
+.ask textarea::placeholder { color: var(--soft); opacity: 1; }
+.ask textarea:focus { outline: 2px solid var(--go); outline-offset: -1px; }
 .scope { border: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; }
 .scope legend { padding: 0; margin-bottom: 4px; color: var(--soft); font-size: 13px; }
 .scope label { display: flex; gap: 7px; align-items: center; cursor: pointer; }
@@ -177,7 +188,7 @@ button:disabled { opacity: 0.4; cursor: default; }
 #toast { position: fixed; left: 50%; bottom: 24px; transform: translate(-50%, 16px); background: var(--ink); color: var(--paper); padding: 9px 16px; border-radius: 9px; opacity: 0; pointer-events: none; transition: opacity 0.15s, transform 0.15s; max-width: min(560px, calc(100vw - 32px)); z-index: 20; }
 #toast.on { opacity: 1; transform: translate(-50%, 0); }
 
-@media (max-width: 1100px) { #change { position: fixed; top: 0; right: 0; bottom: 0; z-index: 10; box-shadow: 0 0 40px rgb(0 0 0 / 0.14); max-width: 100vw; } }
+@media (max-width: 1100px) { .panel { position: fixed; top: 0; right: 0; bottom: 0; z-index: 10; box-shadow: 0 0 40px rgb(0 0 0 / 0.14); max-width: 100vw; } }
 @media (max-width: 760px) {
   body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .side { grid-column: 1; height: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 12px 12px 8px; gap: 8px; overflow: hidden; }

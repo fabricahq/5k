@@ -33,7 +33,21 @@ case "$ask" in
   *) echo "// asked: changed" >>section/view.js; say success false "Changed it." ;;
 esac
 C
-chmod +x "$T/bin/claude"; export PATH="$T/bin:$PATH" FAKE_LOG="$T/claude.log"; : >"$FAKE_LOG"
+# Stands in for T3 Code's command: two threads, one of which opened pull request 7.
+cat >"$T/bin/t3" <<'C'
+#!/bin/bash
+printf '%s\n' "$*" >>"$FAKE_LOG.t3"
+one='{"threadId":"t-build","title":"Build totals","link":"https://t3.example/t-build","status":"completed","parentThreadId":null,"pullRequests":[{"repository":"acme/shop","number":7,"source":"created"}]}'
+two='{"threadId":"t-other","title":"Something else","link":"https://t3.example/t-other","status":"completed","parentThreadId":null,"pullRequests":[]}'
+case "$1 $2 $3" in
+  "thread list "*) echo "[$two,$one,{\"threadId\":\"t-child\",\"title\":\"Helper\",\"parentThreadId\":\"t-build\"}]" ;;
+  "thread show t-build") echo "{\"thread\":$one}" ;;
+  "thread show t-other") echo "{\"thread\":$two}" ;;
+  "thread send t-"*) cat >"$FAKE_LOG.asked"; if grep -q break "$FAKE_LOG.asked"; then echo "The run failed" >&2; exit 1; fi; echo "Because it is **simpler**." ;;
+  *) exit 1 ;;
+esac
+C
+chmod +x "$T/bin/claude" "$T/bin/t3"; export FIVEK_T3="$T/bin/t3" T3CODE_THREAD_ID=t-other; export PATH="$T/bin:$PATH" FAKE_LOG="$T/claude.log"; : >"$FAKE_LOG"
 
 k() { "$T/lib/5k" "$@" --home "$T/home" --library "$T/lib/sections"; }
 post() { curl -s -X POST -H 'X-5k: 1' -H 'Content-Type: application/json' "$url$1" -d "${2:-{\}}"; }
@@ -67,10 +81,10 @@ has "code from before can be shown" "$(k put $R choices "$T/old.json")" "is on t
 echo '{oops' >"$T/bad.json"
 has "broken JSON is refused" "$(k put $R gist "$T/bad.json" 2>&1 || true)" "not valid JSON"
 has "a review can't be done early" "$(k done $R 2>&1 || true)" "Still to write"
-for s in how-it-works interfaces proof loose-ends; do k skip $R $s "Nothing to show" >/dev/null; done
+for s in how-it-works interfaces proof loose-ends another-way principles; do k skip $R $s "Nothing to show" >/dev/null; done
 has "then it can" "$(k done $R)" "Done"
 for i in 1 2 3 4 5 6; do k begin $R gist & done; wait; k put $R gist "$T/gist.json" >/dev/null
-is "commands at once don't lose each other's work" "$(jq '.parts|length' "$T/home/reviews/$R/review.json")" 8
+is "commands at once don't lose each other's work" "$(jq '.parts|length' "$T/home/reviews/$R/review.json")" 10
 
 # A second look asks only for what moved.
 has "nothing moved, nothing to write" "$(k start --repo "$T/shop" | grep -c '`gist`' || true)" 0
@@ -93,6 +107,7 @@ is "names can't leave the folder" "$(curl -s -o /dev/null -w '%{http_code}' --pa
 is "another host name is refused" "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example' $url/)" 403
 is "a request from another page is refused" "$(curl -s -o /dev/null -w '%{http_code}' -X POST $url/api/section/gist/off)" 403
 frame=$(curl -si "$url/frame/$R/gist")
+is "a review is tied to the thread it runs in" "$(jq -r .thread "$T/home/reviews/$R/review.json")" t-other
 has "a view runs in a sandbox" "$frame" "sandbox allow-scripts; default-src 'none'"
 hasnt "without this page's rights" "$frame" "allow-same-origin"
 echo '{"now":"</script><script>alert(1)</script>"}' >"$T/x.json"; k put $R gist "$T/x.json" >/dev/null
@@ -147,6 +162,18 @@ has "a change for one repository" "$(post "/api/draft/$(basename "$d")/keep")" "
 is "goes in that repository" "$(tail -1 .fabrica/5k-pr-review/sections/gist/view.js)" "// asked: changed"
 is "leaves the library alone" "$(git -C "$T/lib" rev-parse HEAD)" "$libhead"; is "and doesn't commit there" "$(git rev-parse HEAD)" "$shophead"
 has "the page says whose it is" "$(curl -s $url/r/$R/gist)" "Only shop"
+
+# Asking the thread that built it
+heard() { for _ in $(seq 60); do [ "$(jq '[.[]|select(.state=="waiting")]|length' "$T/home/reviews/$R/talk.json" 2>/dev/null)" = 0 ] && [ "$(jq length "$T/home/reviews/$R/talk.json")" = "$1" ] && return; sleep 0.1; done; }
+has "threads can be listed, without their helpers" "$(curl -s $url/api/threads/$R | jq -c '[.[].threadId]')" '["t-other","t-build"]'
+is "another can be chosen" "$(post /api/thread/$R/use '{"thread":"t-build"}' | jq .ok)" true
+is "but not one that isn't there" "$(post /api/thread/$R/use '{"thread":"--help"}' | jq .ok)" false
+post /api/thread/$R/ask '{"section":"gist","text":"Why this way?"}' >/dev/null; heard 2
+has "a question reaches the thread" "$(cat "$FAKE_LOG.asked")" "Why this way?"; has "with where it came from" "$(cat "$FAKE_LOG.asked")" "/r/$R/gist"
+has "and the reply is on the page" "$(curl -s $url/r/$R/gist)" "<strong>simpler</strong>"
+post /api/thread/$R/ask '{"section":"gist","text":"break"}' >/dev/null; heard 4; has "a failure is told" "$(jq -r '.[-1].text' "$T/home/reviews/$R/talk.json")" "The run failed"
+is "an empty question isn't sent" "$(post /api/thread/$R/ask '{"text":" "}' | jq .ok)" false
+k start --repo "$T/shop" >/dev/null; is "the chosen thread stays" "$(jq -r .thread "$T/home/reviews/$R/review.json")" t-build
 
 # A repository's own settings
 mkdir -p .fabrica/5k-pr-review/sections/house; printf -- '---\ntitle: House rules\nasks: Are they kept?\n---\nCheck.\n' >.fabrica/5k-pr-review/sections/house/section.md

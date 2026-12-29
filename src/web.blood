@@ -25,6 +25,9 @@ const DRAFT_ACT: u32 = 21
 const SECTION_ACT: u32 = 22
 const UNDO: u32 = 23
 const READ: u32 = 24
+const THREAD_ASK: u32 = 25
+const THREAD_USE: u32 = 26
+const THREADS: u32 = 14
 
 const ASSETS: [(str, str); 5] = [("app.css", "text/css; charset=utf-8"), ("app.js", "text/javascript; charset=utf-8"), ("kit.css", "text/css; charset=utf-8"), ("kit.js", "text/javascript; charset=utf-8"), ("icon.svg", "image/svg+xml")]
 
@@ -37,7 +40,7 @@ fn own_host(host: str) -> bool { let name = before(host, ":"); name == "localhos
 
 const PAGE_RULES: str = "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self'; frame-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
 
-pub layer App.Fivek(w: Web): http.App needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+pub layer App.Fivek(w: Web): http.App needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         b.add(.Get, "/", HOME)?
         b.add(.Get, "/r/{id}", REVIEW)?
@@ -59,6 +62,9 @@ pub layer App.Fivek(w: Web): http.App needs { std.sys.Fs, std.sys.Process, std.s
         b.add(.Post, "/api/section/{id}/{act}", SECTION_ACT)?
         b.add(.Post, "/api/undo/{commit}", UNDO)?
         b.add(.Post, "/api/read/{id}", READ)?
+        b.add(.Post, "/api/thread/{id}/ask", THREAD_ASK)?
+        b.add(.Post, "/api/thread/{id}/use", THREAD_USE)?
+        b.add(.Get, "/api/threads/{id}", THREADS)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
@@ -90,6 +96,7 @@ fn stamp_for(p: Place, path: str, now: i64) -> str needs { std.sys.Fs, std.sys.P
         let r = p.load(id) ?? return "gone"
         parts.push(std.json.encode(r))
         parts.push(r.standing(now))
+        parts.push(read("${p.review_dir(id)}/talk.json"))
         for d in p.drafts(id) { parts.push(std.json.encode(d)); if d.state == "working" { parts.push(p.doing(d)) } }
         let on = if bits.len() > 3 { bits[3].clone() } else { "" }
         for s in p.sections(r.dir) { parts.push(s.recipe_mark()); parts.push("${s.id}${s.title}${s.asks}${s.icon}"); if s.id == on || on.is_empty() { parts.push(sha256(read(s.view))); parts.push(sha256(read("${p.review_dir(id)}/parts/${s.id}.json"))) } }
@@ -120,7 +127,7 @@ fn behind(r: Review) -> u64 needs { std.sys.Process } {
     most
 }
 
-fn show(w: Web, req: http.Request) -> http.Response needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+fn show(w: Web, req: http.Request) -> http.Response needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env } {
     let p = w.place.clone()
     let t = now()
     let a = req.param(0) ?? ""
@@ -148,7 +155,7 @@ fn show(w: Web, req: http.Request) -> http.Response needs { std.sys.Fs, std.sys.
                     if d.state == "ready" { if p.draft_section(d) is .Some(s) { draft_frame = frame_url(p, a, s, read("${p.draft_dir(d.id)}/work/data.json"), d.id) } }
                 }
             }
-            http.Response.html(200, review_page(Open { review: r.clone(), sections, on: on.clone(), drafts, doing, now: t, stamp: stamp_for(p, "/r/$a/$on", t), frame, draft_frame, behind: behind(r), made }))
+            http.Response.html(200, review_page(Open { review: r.clone(), sections, on: on.clone(), drafts, doing, now: t, stamp: stamp_for(p, "/r/$a/$on", t), frame, draft_frame, behind: behind(r), made, notes: p.notes(a) }))
         }
         4 => http.Response.html(200, sections_page(p.sections("").view_of(), p.library_spare().view_of(), p.history(".", 12).view_of(), p.library, t, p.reviews().view_of(), stamp_for(p, "/sections", t)))
         5 => {
@@ -185,6 +192,7 @@ fn show(w: Web, req: http.Request) -> http.Response needs { std.sys.Fs, std.sys.
             http.Response.text(200, clip(at_git(r.git, args).run().out, 400_000))
         }
         13 => { let .Some(d) = p.draft(a) else { return not_found() }; http.Response.text(200, p.draft_diff(d)) }
+        14 => { let .Some(r) = p.load(a) else { return not_found() }; http.Response.json(200, threads_of(r.dir)) }
         _ => not_found()
     }
 }
@@ -276,11 +284,12 @@ fn Cmd.run_for(c: Cmd, path: str, old: bool) -> Vec<u64> needs { std.sys.Process
 }
 
 @derive(std.Json) struct Wish { section: str = "", scope: str = "library", text: str = "", draft: str = "", model: str = "" }
+@derive(std.Json) struct Question { text: str = "", section: str = "", thread: str = "" }
 @derive(std.Json) struct Answer { ok: bool, message: str = "", go: str = "" }
 
 fn say(ok: bool, message: str, go: str) -> http.Response { http.Response.json(if ok { 200 } else { 409 }, Answer { ok, message: message.clone(), go: go.clone() }) }
 
-fn act_on(w: Web, req: http.Request) -> http.Response needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+fn act_on(w: Web, req: http.Request) -> http.Response needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Env } {
     let p = w.place.clone()
     let a = req.param(0) ?? ""
     let act = req.param(1) ?? ""
@@ -308,12 +317,26 @@ fn act_on(w: Web, req: http.Request) -> http.Response needs { std.sys.Fs, std.sy
                 p.keep(r)?
                 say(true, "", "/")
             }
+            25 | 26 => {
+                let q = std.json.decode<Question>(text_of(req.body_bytes())) catch { std.json.Bad { .. } => return say(false, "That request could not be read.", "") }
+                let .Some(r) = p.load(a) else { return say(false, "The review is gone.", "") }
+                if req.route_id() == THREAD_ASK { p.ask_thread(r, if is_name(q.section) { q.section.clone() } else { "" }, q.text, w.me)?; return say(true, "", "") }
+                let .Some(t) = thread_by_id(q.thread) else { return say(false, "T3 Code doesn't know that thread, or isn't running.", "") }
+                p.lock(a)
+                defer p.unlock(a)
+                let fresh = p.load(a) ?? r.clone()
+                fresh.thread = t.threadId.clone()
+                fresh.thread_title = t.title.clone()
+                fresh.thread_link = t.link.clone()
+                p.keep(fresh)?
+                say(true, "", "")
+            }
             _ => say(false, "Unknown request.", "")
         }
     } catch { Trouble { message } => say(false, message, "") }
 }
 
-fn serve(p: Place, a: Args, me: str) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Net, std.sys.Poll } fails { Trouble } {
+fn serve(p: Place, a: Args, me: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Net, std.sys.Poll } fails { Trouble } {
     let port = std.num.parse_u64(a.get("port", "8155")) ?? 8155
     // The Mac app names itself as the owner, so its server doesn't outlive it.
     let owner = a.get("owner", "")

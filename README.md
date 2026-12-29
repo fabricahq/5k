@@ -11,7 +11,9 @@ Written in [Blood](https://blood-lang.org).
 | Stored data | What is kept differently, and what happens to the rows already there? |
 | Interfaces | What do other code, services and people build on that is different now? |
 | Screens | What do people see that is new or different? |
-| Choices | What was decided here, and would something simpler have done? |
+| Choices | What was decided here, and what does each decision cost? |
+| Another way | If someone started fresh, would they build it like this? |
+| Design principles | Which principles does it meet, and which need attention? |
 | Proof | What shows that it works, and what doesn't? |
 | Loose ends | What did this leave behind? |
 
@@ -32,6 +34,12 @@ Then, in any repository, ask for `/5k-pr-review`. Without `--install` it only bu
 **From any agent.** Tell it what you want. A section is a folder of three files, [`sections/KIT.md`](sections/KIT.md) describes them, and an open page follows every edit within two seconds.
 
 What you keep is a commit in this checkout, and every review on this Mac uses it from then on. Push it to share it.
+
+## Ask the thread
+
+**Ask the thread** sends a question to the [T3 Code](https://t3.codes) thread that built the change, and shows its reply on the page. That agent has the whole history, so it can say why. Design principles, Another way, Proof and Loose ends each have a link that writes the message for you. Nothing is sent until you press Send.
+
+A review finds its thread by itself: the one that opened the pull request, or the one the review runs in. This needs T3 Code's `t3` command. Without it, copy the question instead.
 
 ## For one repository
 

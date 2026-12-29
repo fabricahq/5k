@@ -49,6 +49,8 @@ addEventListener("message", async (e) => {
     f.contentWindow?.postMessage({ id: m.id, answer }, "*");
   } else if (m.open && /^[\w.-]+$/.test(m.open) && review) location.href = `/r/${review}/${m.open}`;
   else if (typeof m.copy === "string") copy(m.copy);
+  // A section can suggest what to ask. Only the person can send it.
+  else if (typeof m.thread === "string" && $("#thread-text")) { panel(true, "thread"); $("#thread-text").value = m.thread.slice(0, 8000); }
   // A view that fails says so itself. The request to mend it is one click away.
   else if (typeof m.trouble === "string" && $("#ask-text") && !$("#ask-text").value) $("#ask-text").value = `The section doesn't draw: ${m.trouble.slice(0, 300)}. Fix it.`;
 });
@@ -71,12 +73,12 @@ async function refresh() {
     const html = now.outerHTML;
     if (!old || seen.get(now.id) === html) continue;
     seen.set(now.id, html);
-    const typed = $("#ask-text", old)?.value;
+    const typed = $$("textarea[id]", old).map((t) => [t.id, t.value]);
     const open = $$("details[id]", old).filter((d) => d.open).map((d) => d.id);
     const scope = $("input[name=scope]:checked", old)?.value;
     const focused = old.contains(document.activeElement) ? document.activeElement.id : "";
     old.replaceWith(now);
-    if (typed && $("#ask-text")) $("#ask-text").value = typed;
+    for (const [id, text] of typed) { const t = document.getElementById(id); if (t && text) t.value = text; }
     if (scope) { const same = $(`input[name=scope][value=${scope}]`); if (same) same.checked = true; }
     for (const id of open) { const d = document.getElementById(id); if (d) d.open = true; }
     if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
@@ -104,12 +106,40 @@ async function check() {
 setTimeout(check, 1500);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh().catch(() => {}); });
 
-function panel(open) {
-  const p = $("#change");
-  if (!p) return;
-  p.hidden = !open;
-  $("#open-change")?.setAttribute("aria-expanded", String(open));
-  if (open) $("#ask-text")?.focus();
+// One panel at a time: changing the section, or asking the thread.
+function panel(open, which = "change") {
+  for (const id of ["change", "thread"]) {
+    const p = document.getElementById(id), mine = open && id === which;
+    if (!p) continue;
+    p.hidden = !mine;
+    $(`#open-${id}`)?.setAttribute("aria-expanded", String(mine));
+    if (mine) $("textarea", p)?.focus();
+  }
+  if (open && which === "thread" && $("#pick")?.open) pick();
+}
+
+async function pick() {
+  const at = $("#pick-list");
+  if (!at || at.childElementCount) return;
+  at.textContent = "Asking T3 Code…";
+  const list = await (await fetch(`/api/threads/${review}`)).json().catch(() => []);
+  at.textContent = list.length ? "" : "T3 Code isn't running here, or this project has no threads.";
+  for (const t of list.slice(0, 12)) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = t.title;
+    b.onclick = async () => { try { await post(`/api/thread/${review}/use`, { thread: t.threadId }); await refresh(); $("#thread-text")?.focus(); } catch (err) { toast(err.message); } };
+    at.append(b);
+  }
+}
+
+async function tell(form) {
+  const box = $("#thread-text");
+  if (!box.value.trim()) { box.focus(); return; }
+  const button = $("button[type=submit]", form);
+  button.disabled = true;
+  try { await post(`/api/thread/${review}/ask`, { text: box.value, section: form.dataset.section }); box.value = ""; await refresh(); } catch (err) { toast(err.message); }
+  button.disabled = false;
 }
 
 async function send(form) {
@@ -124,15 +154,18 @@ async function send(form) {
   } catch (err) { toast(err.message); button.disabled = false; }
 }
 
-document.addEventListener("submit", (e) => { if (e.target.id === "ask") { e.preventDefault(); send(e.target); } });
+document.addEventListener("submit", (e) => { if (e.target.id === "ask") { e.preventDefault(); send(e.target); } if (e.target.id === "thread-form") { e.preventDefault(); tell(e.target); } });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && e.target.id === "ask-text") { e.preventDefault(); send(e.target.form); }
-  if (e.key === "Escape" && $("#change") && !$("#change").hidden && $("#open-change")) panel(false);
+  if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && /^(ask|thread)-text$/.test(e.target.id)) { e.preventDefault(); e.target.form.requestSubmit(); }
+  if (e.key === "Escape" && $("#open-change")) panel(false);
 });
 document.addEventListener("click", async (e) => {
   const b = e.target.closest("button");
   if (!b) return;
   if (b.id === "open-change") panel($("#change").hidden);
+  else if (b.id === "open-thread") panel($("#thread").hidden, "thread");
+  else if (b.id === "close-thread") panel(false);
+  else if (b.id === "thread-copy") copy($("#thread-text").value);
   else if (b.id === "close-change") { if ($("#open-change")) panel(false); else location.href = `/r/${review}`; }
   else if (b.id === "add-section") location.href = `/r/${review}/new`;
   else if (b.dataset.show) { showing = b.dataset.show; frame(); }
@@ -149,6 +182,7 @@ document.addEventListener("click", async (e) => {
   }
 });
 document.addEventListener("toggle", async (e) => {
+  if (e.target.id === "pick" && e.target.open) pick();
   const at = e.target.matches?.("details.files") && e.target.open ? $("[data-diff]", e.target) : null;
   if (!at || at.childElementCount) return;
   const pre = document.createElement("pre");

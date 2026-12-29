@@ -1,0 +1,93 @@
+/// The T3 Code thread behind a review. Whoever built the change is best placed to answer for it, so a question asked on
+/// the page goes to that thread, and its reply comes back to the page. T3's own `t3` command does the talking.
+namespace fivek
+
+@derive(std.Json) struct ThreadPull { repository: str = "", number: u64 = 0, source: str = "" }
+@derive(Eq, Show, std.Json) pub struct Thread { pub threadId: str = "", pub title: str = "", pub link: str = "", pub status: str = "" }
+@derive(std.Json) struct Listed { threadId: str = "", title: str = "", link: str = "", status: str = "", parentThreadId: Option<str> = .None, pullRequests: Vec<ThreadPull> = [] }
+@derive(std.Json) struct Shown { thread: Thread = Thread {} }
+
+/// One thing said between the page and the thread. `state` is waiting, done or failed.
+@derive(Eq, Show, std.Json)
+pub struct Note { pub id: str = "", pub who: str = "you", pub text: str = "", pub at: i64 = 0, pub state: str = "done", pub section: str = "" }
+
+fn t3() -> str needs { std.sys.Env, std.sys.Fs } {
+    let given = std.sys.Env.var("FIVEK_T3") ?? ""
+    if !given.is_empty() { return given }
+    let usual = "${std.sys.Env.var("HOME") ?? "/"}/.local/bin/t3"
+    if exists(usual) { usual } else { "t3" }
+}
+
+fn is_thread(id: str) -> bool { !id.is_empty() && id.len() < 400 && !id.starts_with("-") && !id.contains(" ") && !id.contains("\n") }
+
+fn all_threads(dir: str) -> Vec<Listed> needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
+    let r = cmd([t3(), "thread", "list", "--project", dir.clone(), "--json"]).within(1).run()
+    if r.ok { std.json.decode<Vec<Listed>>(r.out) ?? [] } else { [] }
+}
+
+/// The project's threads, the newest first, without the helpers that threads start.
+pub fn threads_of(dir: str) -> Vec<Thread> needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
+    [Thread { threadId: t.threadId.clone(), title: t.title.clone(), link: t.link.clone(), status: t.status.clone() } for t in all_threads(dir) if t.parentThreadId is .None]
+}
+
+pub fn thread_by_id(id: str) -> Option<Thread> needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
+    if !is_thread(id) { return .None }
+    let r = cmd([t3(), "thread", "show", id.clone(), "--messages", "1", "--json"]).within(1).run()
+    if !r.ok { return .None }
+    let s = std.json.decode<Shown>(r.out) ?? return .None
+    if s.thread.threadId.is_empty() { .None } else { .Some(s.thread) }
+}
+
+/// The thread a review belongs to: the one named, else the one that opened the pull request, else the one it is
+/// written in, which for work in progress is the one doing the work.
+pub fn find_thread(r: Review, named: str) -> Option<Thread> needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
+    if !named.is_empty() { return thread_by_id(named) }
+    if r.pull > 0 {
+        for t in all_threads(r.dir) { for x in t.pullRequests { if x.number == r.pull && x.repository == r.repo && x.source == "created" { return .Some(Thread { threadId: t.threadId.clone(), title: t.title.clone(), link: t.link.clone(), status: t.status.clone() }) } } }
+    }
+    thread_by_id(std.sys.Env.var("T3CODE_THREAD_ID") ?? "")
+}
+
+pub fn Place.notes(p: Place, review: str) -> Vec<Note> needs { std.sys.Fs } { std.json.decode<Vec<Note>>(read("${p.review_dir(review)}/talk.json")) ?? [] }
+
+fn Place.note(p: Place, review: str, n: Note) needs { std.sys.Fs, std.sys.Clock } fails { Trouble } {
+    p.lock(review)
+    defer p.unlock(review)
+    let all = p.notes(review)
+    let known = false
+    for i in 0..all.len() { if all[i].id == n.id { all[i] = n.clone(); known = true } }
+    if !known { all.push(n.clone()) }
+    save("${p.review_dir(review)}/talk.json", std.json.encode(all))?
+}
+
+/// Sends what the person typed. The reply is waited for by a process of its own, since it can take a while.
+pub fn Place.ask_thread(p: Place, r: Review, section: str, text: str, me: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Process } fails { Trouble } {
+    if text.trim().is_empty() { fail Trouble { message: "Write what you want to ask." } }
+    if !is_thread(r.thread) { fail Trouble { message: "Choose a thread first." } }
+    let n = Note { id: "${std.time.wall_ns()}", text: text.trim(), at: now(), state: "waiting", section: section.clone() }
+    p.note(r.id, n)?
+    start_detached([me.clone(), "hear", r.id.clone(), n.id.clone(), "--home", p.home.clone(), "--library", p.library.clone()], p.home, "${p.review_dir(r.id)}/hear.log")?
+}
+
+@derive(std.Json) struct Reply { text: str = "", reply: str = "", status: str = "", error: str = "" }
+
+/// Sends one note and waits for what the thread says to it.
+pub fn hear(p: Place, review: str, id: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Env } fails { Trouble } {
+    let .Some(r) = p.load(review) else { fail Trouble { message: "The review is gone." } }
+    let mine: Option<Note> = .None
+    for x in p.notes(review) { if x.id == id { mine = .Some(x.clone()) } }
+    let .Some(n) = mine else { fail Trouble { message: "There is no such note." } }
+    let title = if p.section(r.dir, n.section) is .Some(s) { s.title.clone() } else { "" }
+    let data = "${p.review_dir(review)}/parts/${n.section}.json"
+    let about = if title.is_empty() { "" } else { ", in the section \"$title\"${if exists(data) { " (its data: $data)" } else { "" }}" }
+    let what = if r.pull > 0 { "pull request #${r.pull}" } else { "${r.branch}" }
+    let file = "${p.review_dir(review)}/ask-$id"
+    save(file, "From the 5k-pr-review page of $what$about, http://localhost:8155/r/$review/${n.section}:\n\n${n.text}\n\n(Your reply shows on that page too. Lead with the answer, in a few short sentences or bullets.)\n")?
+    let out = cmd(["/bin/sh", "-c", "exec \"$$1\" thread send \"$$2\" - --wait <\"$$3\"", "5k-pr-review", t3(), r.thread.clone(), file.clone()]).within(180).run()
+    std.sys.Fs.remove(file) ?? ()
+    let said = out.out.trim()
+    n.state = if out.ok { "done" } else { "failed" }
+    p.note(review, n)?
+    let answer = Note { id: "$id-reply", who: if out.ok { "thread" } else { "trouble" }, at: now(), section: n.section.clone(), text: if !said.is_empty() { said } else if out.ok { "It finished without saying anything." } else { out.said() } }
+    p.note(review, answer)?
+}

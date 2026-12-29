@@ -10,8 +10,10 @@ You write the review. The app at http://localhost:8155 shows it while you write.
 ## Review a change
 
 1. Run `run start --repo DIR --agent NAME`, with your own name. It reviews the current branch, including work that isn't committed. For a pull request add `--pr N`; it is fetched, and the checkout stays as it is. For another base add `--base BRANCH`.
+   The page can put questions to the T3 Code thread that built the change. `start` finds it by the pull request, and otherwise takes the thread you are in. Name another with `--thread ID`.
 2. Give the person the page's address, which `start` prints, so they can read along.
 3. `start` lists only the sections that need writing, each with its steps and an example. Read all of those steps now, so you know what to look for, and never rely on what you remember of them: they change often, and that is the point of this tool. Then read the code once, well, start to end. Most sections come from the same understanding.
+   When `another-way` is among them, start `run skeptic REVIEW` in the background now. It takes the longest.
 4. For each section:
    - `run begin REVIEW SECTION`
    - follow its steps, and write the JSON to a scratch file outside the repository

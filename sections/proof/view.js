@@ -7,7 +7,7 @@ view((data, kit) => {
     <div class="head"><p class="big"><strong>${claims.filter((c) => c.state === "proven").length} of ${claims.length}</strong> things it has to get right are shown by a test.</p>
       ${claims.length > 0 && html`<div class="bar" aria-hidden="true">${claims.map((c) => c.state).sort((a, b) => order(a) - order(b)).map((s) => html`<i class=${s}></i>`)}</div>`}</div>
     ${failed.length > 0 && html`<div class="card pad fails">${failed.map((c) => html`<p><strong class="removed">${c.name} failed.</strong> ${words(c.note ?? "")} ${c.caused === false ? html`<span class="soft">Not caused by this change.</span>` : c.caused ? "This change caused it." : null}</p>`)}</div>`}
-    <div class="stack">${groups.map((g) => html`<section><h2>${g.title} <span class="soft num">${g.list.length}</span></h2><div class="card">${g.list.map((c, n) => {
+    <div class="stack">${groups.map((g) => html`<section><div class="title"><h2>${g.title} <span class="soft num">${g.list.length}</span></h2>${g.s === "unproven" && html`<button type="button" class="k-link small" data-focus="ask" onclick=${() => kit.ask(`Nothing shows these yet. Please add a test for each, or say why it can't be tested.\n\n${g.list.map((c, n) => `${n + 1}. ${c.says}. ${c.gap ?? ""}`).join("\n")}`)}>Ask the thread for tests</button>`}</div><div class="card">${g.list.map((c, n) => {
       const key = `${g.s}-${n}`, [open, set] = kit.state(key, false), can = c.by?.some((b) => b.file);
       return html`<article><button type="button" class="row" data-focus=${key} disabled=${!can} aria-expanded=${can ? String(open) : false} onclick=${() => set(!open)}><i class=${g.s}></i><span><span>${words(c.says)}</span>${c.gap && html`<span class="soft small">${words(c.gap)}</span>`}</span>${can && html`<span class="soft small">${c.by.filter((b) => b.file).length === 1 ? "1 test" : `${c.by.filter((b) => b.file).length} tests`}</span>`}</button>${open && html`<div class="more">${c.by.map((b) => (b.file ? kit.code(b) : html`<p>${words(b.name)}</p>`))}</div>`}</article>`;
     })}</div></section>`)}
@@ -16,6 +16,7 @@ view((data, kit) => {
   function order(s) { return ["proven", "partly", "unproven"].indexOf(s); }
 });
 const css = `
+.title { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
 .head { margin-bottom: 22px; } .big { font-size: 16px; }
 .bar { display: flex; gap: 3px; margin-top: 10px; max-width: 520px; } .bar i { flex: 1; height: 7px; border-radius: 2px; }
 i.proven { background: var(--new); } i.partly { background: color-mix(in srgb, var(--changed) 65%, var(--card)); } i.unproven { background: var(--card); box-shadow: inset 0 0 0 1.5px var(--gone); }

@@ -1,0 +1,9 @@
+{
+  "items": [
+    { "name": "Deep modules", "state": "met", "says": "`split(total, parts)` hides the rounding, and callers never see cents that don't divide." },
+    { "name": "Special cases kept apart", "state": "attention", "says": "The reminder queue knows about payment plans.", "problem": "The queue asks whether a message is about a plan before it sends it. The next kind of message will need a second question there.", "sign": "Special and general mixed", "fix": "Let the caller pass when to send, and take the plan check out of the queue.", "size": "small", "places": [{ "file": "queue/send.ts", "from": 40, "focus": [41], "text": "export async function send(message: Message) {\n  if (message.kind === \"plan\" && !(await isDue(message.planId))) return;\n  await deliver(message);\n}" }] },
+    { "name": "Designed twice", "state": "met", "says": "`docs/plans.md` weighs keeping only the number of payments." },
+    { "name": "The provider is named", "state": "na", "says": "No provider is involved." }
+  ],
+  "signs": ["Shallow module", "Pass-through method", "Repetition", "Vague name"]
+}

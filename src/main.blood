@@ -5,11 +5,13 @@ const USAGE: str = """
 5k-pr-review shows what a change does before you read its lines.
 
 For the agent that writes a review:
-  start  [--repo DIR] [--pr N] [--base BRANCH] [--title TEXT] [--agent NAME]   begins or continues a review and says what to write
+  start  [--repo DIR] [--pr N] [--base BRANCH] [--title TEXT] [--agent NAME] [--thread ID]
+                                   begins or continues a review and says what to write
   begin  REVIEW SECTION            says that you are working on a section
   put    REVIEW SECTION FILE       checks a section's JSON against the code and shows it (- reads standard input)
   skip   REVIEW SECTION REASON     says why a section has nothing to show
   media  REVIEW FILE...            adds screenshots or recordings, for a section to name
+  skeptic REVIEW                   has three other models look for a simpler approach (up to 20 minutes)
   done   REVIEW                    says that the review is finished
 
 For you:
@@ -82,6 +84,8 @@ pub fn main() -> u8 {
                     for s in a.place(me)?.sections(dir) { out("${s.id}  ${s.folder}${if s.local { "  (this repository's own)" } else { "" }}\n    ${s.asks}") }
                     0
                 }
+                "skeptic" => { skeptic(a.place(me)?, a.word(1, "review")?, me)?; 0 }
+                "hear" => { hear(a.place(me)?, a.word(1, "review")?, a.word(2, "note")?)?; 0 }
                 "change" => { run_draft(a.place(me)?, a.word(1, "draft")?)?; 0 }
                 "serve" => serve(a.place(me)?, a, me)?
                 _ => { std.sys.Stdio.eprintln(USAGE); 2 }
@@ -111,6 +115,13 @@ fn start(p: Place, a: Args, me: str) needs { std.sys.Env, std.sys.Fs, std.sys.Pr
         if a.get("title", "").is_empty() && pull == 0 && !o.title.is_empty() { r.title = o.title.clone() }
         if r.pull == 0 { r.pull = o.pull; r.url = o.url.clone() }
         if r.agent.is_empty() { r.agent = o.agent.clone() }
+        r.thread = o.thread.clone()
+        r.thread_title = o.thread_title.clone()
+        r.thread_link = o.thread_link.clone()
+    }
+    // A thread that was chosen stays, unless another is named.
+    if r.thread.is_empty() || !a.get("thread", "").is_empty() {
+        if find_thread(r, a.get("thread", "")) is .Some(t) { r.thread = t.threadId.clone(); r.thread_title = t.title.clone(); r.thread_link = t.link.clone() }
     }
     let paths = [f.path.clone() for f in files]
     let todo: Vec<str> = []
@@ -217,6 +228,23 @@ fn slug_file(name: str) -> str { let ext = after_last(name, "."); "${slug(std.te
 
 pub fn kind_of_media(name: str) -> str {
     match after_last(name, ".") { "png" => "image/png", "jpg" | "jpeg" => "image/jpeg", "gif" => "image/gif", "webp" => "image/webp", "mp4" => "video/mp4", "webm" => "video/webm", _ => "" }
+}
+
+/// Three models that don't know each other's answers look for a simpler way. See tools/skeptic.md.
+fn skeptic(p: Place, id: str, me: str) needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+    let r = known(p, id)?
+    let tool = std.path.normalize("${p.library}/../tools/skeptic.py")
+    if !exists(tool) { fail Trouble { message: "Can't find $tool." } }
+    let dir = "${p.home}/skeptic/$id"
+    std.sys.Fs.remove_tree(dir) ?? ()
+    save("$dir/change.diff", at_git(r.git, ["diff", "--no-color", "-M", r.base.clone(), r.head.clone()]).text()?)?
+    // Only what its author wrote down: the point is to judge the change without knowing how it came about.
+    let words = if r.pull > 0 { cmd(["gh", "pr", "view", "${r.pull}", "--json", "title,body", "-q", ".title + \"\\n\\n\" + .body"]).in_dir(r.dir).within(1).run().out } else { r.title.clone() }
+    let log = at_git(r.git, ["log", "--format=- %s%n%b", "${r.base}..${r.head}"]).run().out
+    save("$dir/brief.md", "$words\n\nCommits:\n$log")?
+    let ran = cmd(["python3", tool, "--tree", p.code(r, r.head)?, "--diff", "$dir/change.diff", "--brief", "$dir/brief.md", "--out", "$dir/out"]).within(45).run()
+    if !exists("$dir/out/summary.json") { fail Trouble { message: ran.said() } }
+    out("$dir/out/summary.json")
 }
 
 fn done(p: Place, id: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { Trouble } {

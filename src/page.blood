@@ -17,6 +17,7 @@ pub fn icon(name: str) -> html.Html {
         "failed" => "<path d=\"M4.500 4.500l7 7M11.500 4.500l-7 7\"/>"
         "waiting" => "<circle cx=\"8\" cy=\"8\" r=\"5.500\"/><path d=\"M8 5v3.200l2 1.300\"/>"
         "working" => "<path class=\"turning\" d=\"M8 2.500A5.500 5.500 0 1 1 2.500 8\"/>"
+        "talk" => "<path d=\"M3 3.500h10a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H8l-3 2.500v-2.500H3a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z\"/>"
         "copy" => "<rect x=\"5.500\" y=\"5.500\" width=\"8\" height=\"8\" rx=\"1.500\"/><path d=\"M10.500 3.500A1 1 0 0 0 9.500 2.500H3.500a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1\"/>"
         "out" => "<path d=\"M6.500 3.500h-3v9h9v-3M9 3h4v4M13 3L7.500 8.500\"/>"
         "warn" => "<path d=\"M8 2.800l5.800 10.200H2.200zM8 6.800v2.700M8 11.300v.2\"/>"
@@ -144,7 +145,7 @@ fn part_mark(part: Part, r: Review) -> html.Html {
     }
 }
 
-pub struct Open { pub review: Review, pub sections: Vec<Section>, pub on: str, pub drafts: Vec<Draft>, pub doing: str, pub now: i64, pub stamp: str, pub frame: str, pub draft_frame: str, pub behind: u64, pub made: Vec<Section> }
+pub struct Open { pub review: Review, pub sections: Vec<Section>, pub on: str, pub drafts: Vec<Draft>, pub doing: str, pub now: i64, pub stamp: str, pub frame: str, pub draft_frame: str, pub behind: u64, pub made: Vec<Section>, pub notes: Vec<Note> }
 
 pub fn review_page(o: Open) -> html.Html {
     let r = o.review.clone()
@@ -192,11 +193,12 @@ fn section_body(o: Open, s: Section) -> html.Html {
     let own = if s.local { html"<span class=\"label\">Only ${after_last(r.repo, "/")}</span>" } else { html"" }
     html"""
 <main id="main" class="reader">
-<div class="top"><div><h2>${s.title}$own</h2><p class="quiet">${s.asks}</p></div><button class="soft" type="button" id="open-change" aria-expanded="false" aria-controls="change">${icon("edit")}<span>Change this section</span></button></div>
+<div class="top"><div><h2>${s.title}$own</h2><p class="quiet">${s.asks}</p></div><div class="does"><button class="soft" type="button" id="open-thread" aria-expanded="false" aria-controls="thread">${icon("talk")}<span>Ask the thread</span></button><button class="soft" type="button" id="open-change" aria-expanded="false" aria-controls="change">${icon("edit")}<span>Change this section</span></button></div></div>
 <div id="note" data-live>$note</div>
 <div class="stage" id="stage">$body</div>
 </main>
 ${change_panel(o, s.id, s.title, mine)}
+${thread_panel(o, s.id)}
 """
 }
 
@@ -241,11 +243,30 @@ ${if section.is_empty() { html"" } else { html"<div class=\"seg\" role=\"group\"
 """ } else if state == "failed" { html"<div class=\"choice\"><button class=\"plain\" type=\"button\" data-post=\"/api/draft/$id/discard\">Discard</button></div>" } else { html"" }
     let hint = if state.is_empty() { if section.is_empty() { "Such as: a section that lists every new setting and what happens when it is missing" } else { "Such as: group these by feature, and drop the counts" } } else { "Ask for another change" }
     let scope = if state.is_empty() { html"<fieldset class=\"scope\"><legend>Use it for</legend><label><input type=\"radio\" name=\"scope\" value=\"library\" checked><span>Every review</span></label><label><input type=\"radio\" name=\"scope\" value=\"repo\"><span>Only $repo</span></label></fieldset>" } else { html"" }
-    let form = if state == "working" { html"<button class=\"plain\" type=\"button\" data-post=\"/api/draft/$id/discard\">Stop</button>" } else { html"<form id=\"ask\" data-section=\"$section\" data-draft=\"$id\"><textarea id=\"ask-text\" rows=\"${if state.is_empty() { "4" } else { "2" }}\" placeholder=\"$hint\" aria-label=\"What should be different\"></textarea>$scope<button class=\"${if state == "ready" { "plain" } else { "go" }}\" type=\"submit\">${if state.is_empty() { if section.is_empty() { "Write it" } else { "Change it" } } else { "Ask again" }}</button></form>" }
+    let form = if state == "working" { html"<button class=\"plain\" type=\"button\" data-post=\"/api/draft/$id/discard\">Stop</button>" } else { html"<form id=\"ask\" class=\"ask\" data-section=\"$section\" data-draft=\"$id\"><textarea id=\"ask-text\" rows=\"${if state.is_empty() { "4" } else { "2" }}\" placeholder=\"$hint\" aria-label=\"What should be different\"></textarea>$scope<button class=\"${if state == "ready" { "plain" } else { "go" }}\" type=\"submit\">${if state.is_empty() { if section.is_empty() { "Write it" } else { "Change it" } } else { "Ask again" }}</button></form>" }
     html"""
-<aside id="change" data-state="$state" ${html.flag("hidden", state.is_empty() && !section.is_empty())}>
+<aside id="change" class="panel" data-state="$state" ${html.flag("hidden", state.is_empty() && !section.is_empty())}>
 <div class="head"><h2>${if section.is_empty() { "Add a section" } else { "Change this section" }}</h2><button class="x" type="button" id="close-change" aria-label="Close">${icon("failed")}</button></div>
 <div id="talk" data-live data-draft-state="$state"><ol class="talk">$talk</ol>$choice$form</div>
+</aside>
+"""
+}
+
+/// Talking to the thread that built the change. It has the whole history, so it can say why.
+fn thread_panel(o: Open, section: str) -> html.Html {
+    let r = o.review.clone()
+    let talk: Vec<html.Html> = []
+    for n in o.notes {
+        talk.push(match n.who { "you" => html"<li class=\"you\">${n.text}</li>", "thread" => html"<li class=\"claude\">${md_text(n.text)}</li>", _ => html"<li class=\"trouble\">${icon("warn")}<span>${n.text}</span></li>" })
+        if n.state == "waiting" { talk.push(html"<li class=\"doing\">${icon("working")}Waiting for the thread</li>") }
+    }
+    let who = if r.thread.is_empty() { html"<p class=\"quiet small\">This review isn't tied to a T3 Code thread yet. Choose the one that built the change.</p>" } else { html"<p class=\"who small\"><a class=\"out\" href=\"${r.thread_link}\" target=\"_blank\" rel=\"noopener\">${r.thread_title} ${icon("out")}</a></p>" }
+    let form = html"<form id=\"thread-form\" class=\"ask\" data-section=\"$section\"><textarea id=\"thread-text\" rows=\"4\" placeholder=\"Such as: why does this run in memory rather than on the job queue?\" aria-label=\"What to ask the thread\"></textarea><div class=\"send\"><button class=\"go\" type=\"submit\" ${html.flag("disabled", r.thread.is_empty())}>Send to the thread</button><button class=\"plain\" type=\"button\" id=\"thread-copy\">Copy</button></div></form>"
+    html"""
+<aside id="thread" class="panel" hidden>
+<div class="head"><h2>Ask the thread</h2><button class="x" type="button" id="close-thread" aria-label="Close">${icon("failed")}</button></div>
+<div id="thread-live" data-live>$who<ol class="talk">$talk</ol>$form
+<details class="pick" id="pick" data-review="${r.id}" ${html.flag("open", r.thread.is_empty())}><summary>${if r.thread.is_empty() { "Choose a thread" } else { "Use another thread" }}</summary><div id="pick-list"></div></details></div>
 </aside>
 """
 }

@@ -28,6 +28,10 @@ pub struct Review {
     pub pull: u64 = 0
     pub url: str = ""
     pub agent: str = ""
+    /// The T3 Code thread that answers for this change.
+    pub thread: str = ""
+    pub thread_title: str = ""
+    pub thread_link: str = ""
     pub state: str = "running"
     pub looks: u64 = 0
     pub started: i64 = 0

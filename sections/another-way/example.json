@@ -1,0 +1,11 @@
+{
+  "problem": "People must be able to pay an invoice in parts, and always see what is still owed.",
+  "verdict": "The approach holds. One part of it is heavier than it needs to be.",
+  "reviewers": [
+    { "name": "Gemini 4 Carbon", "ran": true, "sketch": "A table of payments, and what is owed as the sum of the unpaid ones." },
+    { "name": "GPT-6.3 Astra", "ran": true, "sketch": "The same, with the plan made on the server." },
+    { "name": "Fable 5.2", "ran": false, "why": "It timed out." }
+  ],
+  "ideas": [{ "title": "Reminders don't need a schedule of their own", "by": ["Gemini 4 Carbon", "GPT-6.3 Astra"], "do": "now", "problem": "Every due date is copied into a second table, and the two can disagree.", "instead": "Have the daily job read the due dates where they already are.", "removes": ["The schedule table", "The code that keeps it in step"], "cost": "A reminder can't be moved apart from its payment.", "before": [["Move a due date", "writes", "installments", "and", "schedule"], ["Daily job", "reads", "schedule"]], "after": [["Move a due date", "writes", "installments"], ["Daily job", "reads", "installments"]] }],
+  "holds": [{ "title": "One row for each payment", "why": "It is the least that lets a payment be moved or marked paid by itself.", "by": ["Gemini 4 Carbon", "GPT-6.3 Astra"] }]
+}
