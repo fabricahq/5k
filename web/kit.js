@@ -178,9 +178,32 @@
     return html`<div class="k-value">${rows}</div>`;
   }
 
-  const NAMES = { new: "New", changed: "Changed", removed: "Removed", moved: "Moved", same: "" };
+  const NAMES = { new: "New", changed: "Changed", renamed: "Renamed", removed: "Removed", moved: "Moved", same: "" };
   const mark = (status) => (NAMES[status] ? html`<span class=${`k-mark ${status}`}>${NAMES[status]}</span>` : null);
   const count = (added, removed) => html`<span class="k-count"><b>+${added}</b><i>−${removed}</i></span>`;
+
+  // fields([{ name, type, status, was, ref, means }]): columns or fields, read like a diff. What happened to each shows
+  // as a sign, a tint and, where there was something before, the old name or type.
+  const SIGNS = { new: "+", changed: "~", renamed: "→", removed: "−" };
+  const ORDER = ["new", "changed", "renamed", "removed"];
+  function fields(list, { key = "fields", same = 0 } = {}) {
+    const [open, set] = state(`${key}-same`, false);
+    const rows = [];
+    const quiet = (f) => !SIGNS[f.status];
+    // A long run of unchanged ones folds away, so it can't bury the ones that did change.
+    const some = list.some((f) => !quiet(f));
+    for (let i = 0; i < list.length; ) {
+      let j = i;
+      while (j < list.length && quiet(list[j])) j++;
+      if (some && !open && j - i > 4) { rows.push(html`<tr class="fold"><td></td><td colspan="3"><button type="button" class="k-link" data-focus=${`${key}-${i}`} onclick=${() => set(true)}>${j - i} that didn't change</button></td></tr>`); i = j; continue; }
+      const f = list[i++], kind = quiet(f) ? "same" : f.status;
+      rows.push(html`<tr class=${`f-${kind}`}><td class="sign" title=${NAMES[f.status] || "Not changed"} aria-label=${NAMES[f.status] || "Not changed"}>${SIGNS[f.status] ?? ""}</td><td><code class="name">${f.name}</code>${f.status === "renamed" && f.was && html`<span class="was">was <code>${f.was}</code></span>`}${f.ref && html`<span class="ref">→ <code>${f.ref}</code></span>`}</td><td class="type">${f.status === "changed" && f.was && html`<s><code>${f.was}</code></s> `}<code>${f.type ?? ""}</code></td><td>${words(f.means ?? "")}</td></tr>`);
+    }
+    if (same > 0) rows.push(html`<tr class="fold"><td></td><td colspan="3">and ${same} more that didn't change</td></tr>`);
+    return html`<div class="k-wide"><table class="k-fields"><tbody>${rows}</tbody></table></div>`;
+  }
+  // How many of each, with the word for each sign: "+ 5 new  − 1 removed".
+  const tally = (list, { words: named = true } = {}) => html`<span class="k-tally">${ORDER.map((s) => [s, list.filter((f) => f.status === s).length]).filter(([, n]) => n).map(([s, n]) => html`<span class=${`f-${s}`} title=${`${n} ${NAMES[s].toLowerCase()}`}><b>${SIGNS[s]}</b>${n}${named && ` ${NAMES[s].toLowerCase()}`}</span>`)}</span>`;
 
   // Remembering a choice while the page is open: const [tab, setTab] = kit.state("tab", "first").
   const kept = new Map();
@@ -272,7 +295,7 @@
   addEventListener("keydown", (e) => { if (e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return; const f = keys[e.key]; if (f) { e.preventDefault(); f(); } });
   addEventListener("error", (e) => trouble(e.error ?? e.message));
 
-  const kit = { html, words, code, diff, value, map, mark, count, file, tabs, choice, state, media, go, link, blocks, keys: (k) => { keys = { ...keys, ...k }; }, copy: (text) => parent.postMessage({ copy: text }, "*"), files: around.files, review: around };
+  const kit = { html, words, code, diff, value, fields, tally, map, mark, count, file, tabs, choice, state, media, go, link, blocks, keys: (k) => { keys = { ...keys, ...k }; }, copy: (text) => parent.postMessage({ copy: text }, "*"), files: around.files, review: around };
   // After the whole file has run, so a view can keep its styles and helpers below it.
   window.view = (fn) => { draw = fn; queueMicrotask(render); };
 })();

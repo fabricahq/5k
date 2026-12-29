@@ -40,7 +40,9 @@ It is a plain script: no imports, no network, no storage. Anything it needs is i
 | `kit.diff(path)` | A file's whole change |
 | `kit.value(now, before)` | JSON, with what `before` didn't have standing out |
 | `kit.map({ layers, parts, links, on, pick })` | Parts in their layers, joined by arrows. A part has `id`, `name`, `layer` and `status`; a link has `from`, `to` and `status`. |
-| `kit.mark(status)` | The word New, Changed, Removed or Moved, in its color |
+| `kit.fields(list, { key, same })` | Columns or fields, read like a diff: a sign, a tint, and the old name or type. Each has `name`, `type`, `status`, `was`, `ref` and `means`. `same` is how many others didn't change. |
+| `kit.tally(list)` | How many of a list are new, changed, renamed and removed |
+| `kit.mark(status)` | The word New, Changed, Renamed, Removed or Moved, in its color |
 | `kit.count(added, removed)`, `kit.file(path)` | Lines changed; a file's name, then its folder |
 | `kit.media(name, about)` | A screenshot or recording the agent added |
 | `kit.link(section, label)` | Opens another section of the review |

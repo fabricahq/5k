@@ -1,6 +1,75 @@
 {
-  "groups": [{ "title": "Invoices", "items": [
-    { "name": "POST /invoices/:id/split", "kind": "operation", "status": "new", "what": "Turns an open invoice into a payment plan.", "fields": [{ "name": "payments", "type": "number", "status": "new", "means": "How many, from 2 to 12" }], "example": { "payments": 3 }, "file": "api/invoices.ts", "from": 88, "text": "router.post(\"/invoices/:id/split\", async (req) => {\n  const invoice = await owned(req.user, req.params.id);\n  return installments.create(invoice, req.body.payments);\n});", "used": [{ "by": "SplitDialog", "file": "web/SplitDialog.tsx", "from": 33, "text": "await api.splitInvoice(invoice.id, { payments: count });" }] },
-    { "name": "Invoice", "kind": "type", "status": "changed", "what": "An invoice as the API returns it.", "breaks": "`status` is now `state`. Anything that reads the old name gets nothing.", "same": 11, "fields": [{ "name": "state", "type": "\"open\" | \"paid\" | \"void\"", "status": "changed", "means": "Was `status`" }, { "name": "plan", "type": "Installment[]", "status": "new", "means": "Empty when it isn't split" }], "more": 6, "used": [] }
-  ] }]
+  "groups": [
+    {
+      "title": "Invoices",
+      "items": [
+        {
+          "name": "POST /invoices/:id/split",
+          "kind": "operation",
+          "status": "new",
+          "what": "Turns an open invoice into a payment plan.",
+          "fields": [
+            {
+              "name": "payments",
+              "type": "number",
+              "status": "new",
+              "means": "How many, from 2 to 12"
+            }
+          ],
+          "example": {
+            "payments": 3
+          },
+          "file": "api/invoices.ts",
+          "from": 88,
+          "text": "router.post(\"/invoices/:id/split\", async (req) => {\n  const invoice = await owned(req.user, req.params.id);\n  return installments.create(invoice, req.body.payments);\n});",
+          "used": [
+            {
+              "by": "SplitDialog",
+              "file": "web/SplitDialog.tsx",
+              "from": 33,
+              "text": "await api.splitInvoice(invoice.id, { payments: count });"
+            }
+          ]
+        },
+        {
+          "name": "Invoice",
+          "kind": "type",
+          "status": "changed",
+          "what": "An invoice as the API returns it.",
+          "breaks": "`status` is now `state`, and `paid` is gone. Anything that reads the old names gets nothing.",
+          "same": 11,
+          "fields": [
+            {
+              "name": "state",
+              "type": "\"open\" | \"paid\" | \"void\"",
+              "status": "renamed",
+              "was": "status",
+              "means": "Whether it still has to be paid"
+            },
+            {
+              "name": "plan",
+              "type": "Installment[]",
+              "status": "new",
+              "means": "Empty when it isn't split"
+            },
+            {
+              "name": "dueOn",
+              "type": "string | null",
+              "status": "changed",
+              "was": "string",
+              "means": "Empty when a plan sets the dates"
+            },
+            {
+              "name": "paid",
+              "type": "boolean",
+              "status": "removed",
+              "means": "`state` says it now"
+            }
+          ],
+          "more": 6,
+          "used": []
+        }
+      ]
+    }
+  ]
 }

@@ -7,9 +7,9 @@ view((data, kit) => {
     <div class="stack">${(data.groups ?? []).map((g, gi) => html`<section><h2>${g.title}</h2><div class="card">${g.items.map((i, n) => item(i, `${gi}-${n}`))}</div></section>`)}</div>`;
   function item(i, key) {
     const [open, set] = kit.state(key, false);
-    return html`<article><button type="button" class="head" data-focus=${key} aria-expanded=${String(open)} onclick=${() => set(!open)}><span class="name"><code>${i.name}</code>${kit.mark(i.status)}</span><span class="soft kind">${i.kind}</span><span class="what">${words(i.what)}</span>${i.breaks && html`<span class="breaks">${words(i.breaks)}</span>`}</button>
+    return html`<article><button type="button" class="head" data-focus=${key} aria-expanded=${String(open)} onclick=${() => set(!open)}><span class="name"><code>${i.name}</code>${kit.mark(i.status)}${i.status !== "new" && !open && i.fields?.length > 0 && kit.tally(i.fields)}</span><span class="soft kind">${i.kind}</span><span class="what">${words(i.what)}</span>${i.breaks && html`<span class="breaks">${words(i.breaks)}</span>`}</button>
       ${open && html`<div class="more">
-        ${i.fields?.length > 0 && html`<div class="k-wide"><table class="k-table"><tbody>${i.fields.map((f) => html`<tr><td><code>${f.name}</code></td><td><code class="soft">${f.type}</code></td><td>${words(f.means ?? "")}</td><td class="end">${i.status === "new" && f.status === "new" ? null : kit.mark(f.status)}</td></tr>`)}</tbody></table>${i.same > 0 && html`<p class="soft small same">and ${i.same} more that didn't change</p>`}</div>`}
+        ${i.fields?.length > 0 && html`<div class="card list">${kit.fields(i.fields, { key: `${key}-f`, same: i.same ?? 0 })}</div>`}
         ${i.example !== undefined && html`<div class="card val"><h3>Such as</h3>${kit.value(i.example)}</div>`}
         ${i.file && kit.code(i)}
         ${i.used?.length > 0 && html`<h3>Who relies on it</h3>${i.used.map((u) => kit.code(u, { title: html`<span><b>${u.by}</b> <span class="soft">${u.file}</span></span>` }))}`}
@@ -27,6 +27,6 @@ article + article { border-top: 1px solid var(--line); }
 .more { padding: 4px 16px 18px; display: grid; gap: 12px; }
 .more h3 { font-weight: 500; font-size: 13px; color: var(--soft); }
 .val { padding: 10px 0; overflow: hidden; } .val h3 { padding: 0 14px 4px; }
-td.end { text-align: right; } .same { padding: 6px 14px; }
+.list { overflow: hidden; }
 .k-code b { font-weight: 550; }
 `;
