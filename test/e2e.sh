@@ -87,6 +87,7 @@ for i in 1 2 3 4 5 6; do k begin $R gist & done; wait; k put $R gist "$T/gist.js
 is "commands at once don't lose each other's work" "$(jq '.parts|length' "$T/home/reviews/$R/review.json")" 10
 
 # A second look asks only for what moved.
+sleep 1.2 # The clock moving on is not the code moving on.
 has "nothing moved, nothing to write" "$(k start --repo "$T/shop" | grep -c '`gist`' || true)" 0
 echo 'export const e = 6;' >>src/new.ts
 out=$(k start --repo "$T/shop")

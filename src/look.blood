@@ -68,7 +68,9 @@ fn snapshot(dir: str, git: str, id: str, scratch: str) -> str needs { std.sys.Pr
     let _ = git_in(dir, ["add", "-A", "--", "."]).with_env("GIT_INDEX_FILE", index).text()?
     let tree = git_in(dir, ["write-tree"]).with_env("GIT_INDEX_FILE", index).text()?.trim()
     std.sys.Fs.remove(index) ?? ()
-    let made = git_in(dir, ["-c", "user.name=5k-pr-review", "-c", "user.email=5k-pr-review@localhost", "commit-tree", tree, "-p", "HEAD", "-m", "Work in progress, as 5k-pr-review saw it"]).text()?.trim()
+    // Dated like the commit it builds on, so that the same work is the same commit whenever it is looked at.
+    let date = git_in(dir, ["log", "-1", "--format=%cI", "HEAD"]).text()?.trim()
+    let made = git_in(dir, ["-c", "user.name=5k-pr-review", "-c", "user.email=5k-pr-review@localhost", "commit-tree", tree, "-p", "HEAD", "-m", "Work in progress, as 5k-pr-review saw it"]).with_env("GIT_AUTHOR_DATE", date).with_env("GIT_COMMITTER_DATE", date).text()?.trim()
     // A ref of its own keeps Git from cleaning it up. Branches, tags and pushes never include it.
     let _ = at_git(git, ["update-ref", "refs/5k-pr-review/$id", made.clone()]).text()?
     made
