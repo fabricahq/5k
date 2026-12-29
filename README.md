@@ -2,6 +2,8 @@
 
 Tools for building software with agents, from [Fabrica](https://fabricahq.com). They have one app on your Mac and one checkout, so a change you make to one is in use everywhere at once.
 
+**You need a Mac with Apple silicon.**
+
 | Tool | |
 | --- | --- |
 | [5k-pr-review](skills/5k-pr-review/SKILL.md) | See what a change does before you read its lines |
@@ -29,7 +31,7 @@ Written in [Blood](https://blood-lang.org).
 
 ## Start
 
-You need macOS on Apple silicon, Blood 0.0.26, the Xcode Command Line Tools, `git`, `gh` and `claude`.
+You need a Mac with Apple silicon (macOS 15 or later), Blood 0.0.26, the Xcode Command Line Tools, `git`, `gh` and `claude`.
 
 ```sh
 git clone https://github.com/fabricahq/5k ~/.5k

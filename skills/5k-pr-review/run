@@ -22,5 +22,8 @@ if [ ! -x "$command" ]; then
   (cd "$root" && blood build fivek.main -o build/5k-pr-review >&2)
 fi
 # The app's pages have to answer for the addresses this prints to work. Tests set FIVEK_ALONE, to start nothing.
-[ -n "${FIVEK_ALONE:-}" ] || curl -sf -o /dev/null --max-time 2 http://localhost:8155/api/stamp || nohup "$command" serve >"$root/build/serve.log" 2>&1 </dev/null &
+if [ -z "${FIVEK_ALONE:-}" ] && ! curl -sf -o /dev/null --max-time 2 "http://localhost:${FIVEK_PORT:-8155}/api/stamp"; then
+  # Only the server goes to the background. Anything more would hold on to this script's output, and to whoever reads it.
+  nohup "$command" serve --port "${FIVEK_PORT:-8155}" >"$root/build/serve.log" 2>&1 </dev/null &
+fi
 FIVEK_RUN="$here/run" exec "$command" "$@"

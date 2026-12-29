@@ -238,6 +238,14 @@ is "each is saved" "$(git -C "$T/lib" status --porcelain -uno)" ""
 # An installed copy of the skill runs the checkout's command, and says what to do when there is none.
 mkdir -p "$T/copy"; cp "$root/skills/5k-pr-review/run" "$T/copy/run"; mkdir -p "$T/lib/build"; cp "$T/lib/5k" "$T/lib/build/5k-pr-review"
 echo "$T/lib/sections" >"$T/home/library"; has "a copy of the skill finds the checkout" "$(FIVEK_ALONE=1 FIVEK_HOME="$T/home" "$T/copy/run" sections --home "$T/home" --library "$T/lib/sections")" "how-it-works"
+# It starts the app's server when there is none, and still lets go of whoever is reading what it prints.
+(FIVEK_PORT=$((port + 1)) FIVEK_HOME="$T/home" "$T/copy/run" list --home "$T/home" --library "$T/lib/sections" | cat >"$T/listed") & reader=$!
+for _ in $(seq 50); do kill -0 $reader 2>/dev/null || break; sleep 0.2; done
+kill -0 $reader 2>/dev/null && no "run doesn't wait for the server it starts" || ok
+has "and prints its answer" "$(cat "$T/listed")" "$R"
+for _ in $(seq 30); do curl -sf -o /dev/null "http://localhost:$((port + 1))/api/stamp" && break; sleep 0.1; done
+is "with the server up" "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:$((port + 1))/")" 200
+kill $(lsof -tiTCP:$((port + 1)) -sTCP:LISTEN) $reader 2>/dev/null || true
 has "or says how to set it up" "$(FIVEK_HOME="$T/none" "$T/copy/run" sections 2>&1 || true)" "git clone https://github.com/fabricahq/5k"
 
 # Every official section draws its own example, and its code parses.
