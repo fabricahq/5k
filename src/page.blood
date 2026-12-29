@@ -129,9 +129,9 @@ pub fn home_page(reviews: [Review], now: i64, stamp: str) -> html.Html {
 }
 
 /// How a section stands, as a small picture beside its name.
-fn part_mark(part: Part, r: Review, s: Section) -> html.Html {
+fn part_mark(part: Part, r: Review) -> html.Html {
     match part.state {
-        "ready" => if part.head != r.head || part.recipe != s.recipe_mark() { html"<span class=\"st care\" title=\"Written before the latest change\">${icon("waiting")}</span>" } else { html"" }
+        "ready" => if part.head != r.head { html"<span class=\"st care\" title=\"Written before the latest change\">${icon("waiting")}</span>" } else { html"" }
         "working" => html"<span class=\"st go\" title=\"Being written\">${icon("working")}</span>"
         "skipped" => html"<span class=\"st soft\" title=\"${part.note}\">${icon("skip")}</span>"
         _ => html"<span class=\"st soft\" title=\"Not written yet\">${icon("quiet")}</span>"
@@ -149,7 +149,7 @@ pub fn review_page(o: Open) -> html.Html {
         if on { here = .Some(s.clone()) }
         let part = r.part(s.id)
         let off = if part.state == "skipped" { "faint" } else { "" }
-        nav.push(html"<a class=\"$off\" href=\"/r/${r.id}/${s.id}\" aria-current=\"${if on { "page" } else { "false" }}\">${icon(s.icon)}<span>${s.title}</span>${part_mark(part, r, s)}</a>")
+        nav.push(html"<a class=\"$off\" href=\"/r/${r.id}/${s.id}\" aria-current=\"${if on { "page" } else { "false" }}\">${icon(s.icon)}<span>${s.title}</span>${part_mark(part, r)}</a>")
     }
     for d in o.drafts { if d.section.is_empty() { nav.push(html"<a href=\"/r/${r.id}/new.${d.id}\" aria-current=\"${if o.on == "new.${d.id}" { "page" } else { "false" }}\">${icon("add")}<span>${o.made_title(d)}</span><span class=\"st go\">${icon(if d.state == "working" { "working" } else { "edit" })}</span></a>") } }
     let where = if r.pull > 0 { html"<a class=\"out\" href=\"${r.url}\" target=\"_blank\" rel=\"noopener\">#${r.pull} on GitHub ${icon("out")}</a>" } else { html"<span class=\"code\">${r.branch}</span>" }
@@ -175,7 +175,7 @@ fn section_body(o: Open, s: Section) -> html.Html {
     let part = r.part(s.id)
     let mine: Option<Draft> = .None
     for d in o.drafts { if d.section == s.id { mine = .Some(d.clone()) } }
-    let note = if part.state == "ready" && part.head != r.head { html"<p class=\"note\">${icon("waiting")}Written before the latest change to the code.</p>" } else if part.state == "ready" && part.recipe != s.recipe_mark() { html"<p class=\"note\">${icon("waiting")}The section's steps changed since this was written. The next look brings it up to date.</p>" } else { html"" }
+    let note = if part.state == "ready" && part.head != r.head { html"<p class=\"note\">${icon("waiting")}Written before the latest change to the code.</p>" } else if part.state == "ready" && part.recipe != s.recipe_mark() { html"<p class=\"note quiet\">This section has been changed since this was written. The next look brings it up to date.</p>" } else { html"" }
     let body = if part.state == "ready" || !o.draft_frame.is_empty() { html"<iframe id=\"view\" title=\"${s.title}\" sandbox=\"allow-scripts\" data-src=\"${o.frame}\" data-draft=\"${o.draft_frame}\"></iframe>" } else {
         match part.state {
             "working" => html"<div class=\"empty\"><h2>Being written</h2><p>It appears here as soon as the agent is done with it.</p></div>"

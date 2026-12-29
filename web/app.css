@@ -114,6 +114,7 @@ a.row:focus-visible { outline-offset: -2px; border-radius: 12px; }
 .top p { margin-top: 2px; text-wrap: pretty; }
 .label { font-size: 12px; font-weight: 500; letter-spacing: 0; color: var(--soft); border: 1px solid var(--line); border-radius: 99px; padding: 1px 9px; margin-left: 10px; vertical-align: 4px; }
 .note { display: flex; gap: 8px; align-items: center; margin: 0 32px 12px; font-size: 13px; color: var(--care); }
+.note.quiet { color: var(--soft); }
 .note .i { width: 14px; height: 14px; }
 .stage { flex: 1; min-height: 0; border-top: 1px solid var(--line); overflow: auto; }
 .stage.drafted { border-top-color: var(--go); }
