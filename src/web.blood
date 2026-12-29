@@ -148,7 +148,8 @@ fn show(w: Web, req: http.Request) -> http.Response needs { std.sys.Fs, std.sys.
             let doing = ""
             let made: Vec<Section> = []
             for d in drafts { if d.section.is_empty() && d.state == "ready" { if p.draft_section(d) is .Some(s) { let named = s.clone(); named.id = d.id.clone(); made.push(named) } } }
-            for s in sections { if s.id == on && r.part(on).state == "ready" { frame = frame_url(p, a, s, read("${p.review_dir(a)}/parts/$on.json"), "") } }
+            // The last version stays in view while the next one is written.
+            for s in sections { if s.id == on && r.part(on).state != "skipped" { let data = read("${p.review_dir(a)}/parts/$on.json"); if !data.is_empty() { frame = frame_url(p, a, s, data, "") } } }
             for d in drafts {
                 if (d.section == on && !d.section.is_empty()) || on == "new.${d.id}" {
                     if d.state == "working" { doing = p.doing(d) }

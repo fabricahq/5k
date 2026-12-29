@@ -90,6 +90,7 @@ is "commands at once don't lose each other's work" "$(jq '.parts|length' "$T/hom
 has "nothing moved, nothing to write" "$(k start --repo "$T/shop" | grep -c '`gist`' || true)" 0
 echo 'export const e = 6;' >>src/new.ts
 out=$(k start --repo "$T/shop")
+is "what was written is still there to read" "$(jq -r .now "$T/home/reviews/$R/parts/gist.json")" x
 has "the second look says what moved" "$out" "src/new.ts (+1 -0)"; has "and asks for it again" "$out" "the code moved since"
 k put $R gist "$T/gist.json" >/dev/null
 
@@ -112,6 +113,10 @@ has "a view runs in a sandbox" "$frame" "sandbox allow-scripts; default-src 'non
 hasnt "without this page's rights" "$frame" "allow-same-origin"
 echo '{"now":"</script><script>alert(1)</script>"}' >"$T/x.json"; k put $R gist "$T/x.json" >/dev/null
 hasnt "data can't break out of its element" "$(curl -s "$url/frame/$R/gist")" "<script>alert"
+
+echo 'export const f = 7;' >>src/new.ts; k start --repo "$T/shop" >/dev/null
+has "the last version shows while the next is written" "$(curl -s $url/r/$R/gist)" "This is the last version"; has "with its content" "$(curl -s $url/r/$R/gist)" "/frame/$R/gist"
+k put $R gist "$T/gist.json" >/dev/null
 
 # Changing a section by asking
 settle() { for _ in $(seq 100); do s=$(jq -r .state "$1/draft.json"); [ "$s" = working ] || break; sleep 0.1; done; echo "$s"; }

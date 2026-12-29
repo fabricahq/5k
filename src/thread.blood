@@ -82,7 +82,7 @@ pub fn hear(p: Place, review: str, id: str) needs { std.sys.Fs, std.sys.Clock, s
     let about = if title.is_empty() { "" } else { ", in the section \"$title\"${if exists(data) { " (its data: $data)" } else { "" }}" }
     let what = if r.pull > 0 { "pull request #${r.pull}" } else { "${r.branch}" }
     let file = "${p.review_dir(review)}/ask-$id"
-    save(file, "From the 5k-pr-review page of $what$about, http://localhost:8155/r/$review/${n.section}:\n\n${n.text}\n\n(Your reply shows on that page too. Lead with the answer, in a few short sentences or bullets.)\n")?
+    save(file, "From the 5k-pr-review page of $what$about, http://localhost:8155/r/$review/${n.section}:\n\n${n.text}\n\n(Your reply shows on that page too. Lead with the answer in one sentence. Then at most three short bullets, under 80 words in all.)\n")?
     let out = cmd(["/bin/sh", "-c", "exec \"$$1\" thread send \"$$2\" - --wait <\"$$3\"", "5k-pr-review", t3(), r.thread.clone(), file.clone()]).within(180).run()
     std.sys.Fs.remove(file) ?? ()
     let said = out.out.trim()

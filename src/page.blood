@@ -182,8 +182,8 @@ fn section_body(o: Open, s: Section) -> html.Html {
     let part = r.part(s.id)
     let mine: Option<Draft> = .None
     for d in o.drafts { if d.section == s.id { mine = .Some(d.clone()) } }
-    let note = if part.state == "ready" && part.head != r.head { html"<p class=\"note\">${icon("waiting")}Written before the latest change to the code.</p>" } else if part.state == "ready" && part.recipe != s.recipe_mark() { html"<p class=\"note quiet\">This section has been changed since this was written. The next look brings it up to date.</p>" } else { html"" }
-    let body = if part.state == "ready" || !o.draft_frame.is_empty() { html"<iframe id=\"view\" title=\"${s.title}\" sandbox=\"allow-scripts\" data-src=\"${o.frame}\" data-draft=\"${o.draft_frame}\"></iframe>" } else {
+    let note = if !o.frame.is_empty() && part.state != "ready" { html"<p class=\"note quiet\">${icon("waiting")}This is the last version. A new one is ${if part.state == "working" { "being written" } else { "on its way" }}.</p>" } else if part.state == "ready" && part.head != r.head { html"<p class=\"note\">${icon("waiting")}Written before the latest change to the code.</p>" } else if part.state == "ready" && part.recipe != s.recipe_mark() { html"<p class=\"note quiet\">This section has been changed since this was written. The next look brings it up to date.</p>" } else { html"" }
+    let body = if !o.frame.is_empty() || !o.draft_frame.is_empty() { html"<iframe id=\"view\" title=\"${s.title}\" sandbox=\"allow-scripts\" data-src=\"${o.frame}\" data-draft=\"${o.draft_frame}\"></iframe>" } else {
         match part.state {
             "working" => html"<div class=\"empty\"><h2>Being written</h2><p>It appears here as soon as the agent is done with it.</p></div>"
             "skipped" => html"<div class=\"empty\"><h2>Nothing to show</h2><p>${part.note}</p></div>"
