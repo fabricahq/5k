@@ -130,7 +130,8 @@ pub fn run_draft(p: Place, id: str) needs { std.sys.Fs, std.sys.Clock, std.sys.P
         let prompt = if d.session.is_empty() {
             let paths = std.text.join([f.path.clone() for f in changed(r.git, r.base, r.head)], "\n")
             save("$dir/work/changed-files.txt", paths)?
-            "The pull request: ${r.title} (${r.repo}). Its code is in $code, and `changed-files.txt` lists the files it changes.\n\n${if d.section.is_empty() { "Add a new section to the review" } else { "Change the section \"${d.section}\"" }}. The person asked:\n\n$ask"
+            save("$dir/work/change.diff", clip(at_git(r.git, ["diff", "--no-color", "-M", r.base.clone(), r.head.clone()]).run().out, 4_000_000))?
+            "The pull request: ${r.title} (${r.repo}). Its code is in $code, as it is now. `changed-files.txt` lists the files it changes, and `change.diff` is the whole change, so what was there before is in it too.\n\n${if d.section.is_empty() { "Add a new section to the review" } else { "Change the section \"${d.section}\"" }}. The person asked:\n\n$ask"
         } else { "The person looked at your change and asked:\n\n$ask" }
         let answer = ""
         for _ in 0..2 {

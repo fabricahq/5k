@@ -1,0 +1,169 @@
+#!/bin/bash
+# Runs the whole thing the way an agent and a person do, on a made-up repository, with its own home, its own copy of the
+# library, and a stand-in for `claude`. It touches nothing outside its folder.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export PATH="$HOME/.blood/bin:$PATH"
+root=$PWD; T=$(mktemp -d); port=${PORT:-8197}; url=http://localhost:$port
+pass=0; failed=0
+ok() { pass=$((pass + 1)); }
+no() { failed=$((failed + 1)); echo "FAIL $1"; [ -z "${2:-}" ] || printf '     %s\n' "${2:0:600}"; }
+is() { if [ "$2" = "$3" ]; then ok; else no "$1" "wanted: $3 / got: $2"; fi; }
+has() { if grep -qF -- "$3" <<<"$2"; then ok; else no "$1" "no \"$3\" in: $2"; fi; }
+hasnt() { if grep -qF -- "$3" <<<"$2"; then no "$1" "found \"$3\""; else ok; fi; }
+
+mkdir -p build "$T/lib" "$T/bin" "$T/shop" "$T/home"
+blood build fivek.main -o "$T/lib/5k" >/dev/null
+cp -R sections "$T/lib/sections"; cp -R web "$T/lib/web"
+export GIT_CONFIG_GLOBAL="$T/gitconfig" GIT_CONFIG_SYSTEM=/dev/null
+printf '[user]\n name = Test\n email = test@example.com\n[init]\n defaultBranch = main\n[commit]\n gpgsign = false\n' >"$GIT_CONFIG_GLOBAL"
+git -C "$T/lib" init -q; git -C "$T/lib" add sections; git -C "$T/lib" commit -qm "The sections"
+
+# Stands in for `claude`: edits the draft it is started in, as asked, and answers in the same format.
+cat >"$T/bin/claude" <<'C'
+#!/bin/bash
+ask=$(cat); printf '%s\n' "$*" >>"$FAKE_LOG"
+say() { printf '{"type":"result","subtype":"%s","is_error":%s,"result":"%s","session_id":"s-1"}\n' "$1" "$2" "$3"; }
+printf '{"type":"system","session_id":"s-1"}\n'
+case "$ask" in
+  *"please fail"*) say error_during_execution true "Out of credit"; exit 1 ;;
+  *"point nowhere"*) echo '{"look":[{"file":"gone.ts","from":1,"to":2}]}' >data.json; say success false "Done"; exit 0 ;;
+  *"isn't there"*|*"aren't there"*) echo '{"now":"Mended"}' >data.json; say success false "Mended it." ;;
+  *"Add a new section"*) printf -- '---\ntitle: Risky words\nasks: Which words?\n---\nList them.\n' >section/section.md; echo 'view((d, kit) => kit.html`<p>risky</p>`);' >section/view.js; echo '{"words":[]}' >section/example.json; echo '{"words":["drop"]}' >data.json; say success false "Added it." ;;
+  *) echo "// asked: changed" >>section/view.js; say success false "Changed it." ;;
+esac
+C
+chmod +x "$T/bin/claude"; export PATH="$T/bin:$PATH" FAKE_LOG="$T/claude.log"; : >"$FAKE_LOG"
+
+k() { "$T/lib/5k" "$@" --home "$T/home" --library "$T/lib/sections"; }
+post() { curl -s -X POST -H 'X-5k: 1' -H 'Content-Type: application/json' "$url$1" -d "${2:-{\}}"; }
+trap 'kill ${server:-0} 2>/dev/null; wait 2>/dev/null; rm -rf "$T"' EXIT
+
+# A repository with a branch, and work that isn't committed.
+cd "$T/shop"; git init -q; mkdir src
+printf 'export const a = 1;\nexport const b = 2;\n' >src/cart.ts; printf 'secret\n' >.env; echo .env >.gitignore
+git add -A; git commit -qm Start; git checkout -qb feat/Totals
+printf 'export const a = 1;\nexport const b = 3;\nexport const c = 4;\n' >src/cart.ts; git commit -qam "Add totals"
+printf 'export const d = 5;\n' >src/new.ts
+index=$(git status --porcelain)
+out=$(k start --repo "$T/shop" --agent test); R=shop-feat-totals
+has "start names the review" "$out" "Review \`$R\`, look 1"
+has "work that isn't committed counts" "$out" "2 files"
+is "the checkout is left alone" "$(git status --porcelain)" "$index"
+has "start lists sections to write" "$out" '`how-it-works`'
+hasnt "a section that doesn't apply isn't asked for" "$out" '`data`'
+hasnt "ignored files stay out" "$(git ls-tree -r --name-only "refs/5k-pr-review/$R")" ".env"
+
+# Writing
+echo '{"now":"x","look":[{"title":"t","why":"w","file":"src/new.ts","from":1,"to":1}]}' >"$T/gist.json"
+has "a good section is shown" "$(k put $R gist "$T/gist.json")" "is on the page"
+echo '{"look":[{"file":"src/new.ts","from":1,"to":9}]}' >"$T/bad.json"
+has "lines that aren't there are refused" "$(k put $R gist "$T/bad.json" 2>&1 || true)" "The file has 1 lines"
+echo '{"look":[{"deep":[{"file":"nope.ts","from":1,"to":1}]}]}' >"$T/bad.json"
+has "files that aren't there are refused, at any depth" "$(k put $R gist "$T/bad.json" 2>&1 || true)" "there is no nope.ts"
+echo '{"x":[{"file":"src/cart.ts","from":1,"to":2,"side":"base"}]}' >"$T/old.json"
+has "code from before can be shown" "$(k put $R choices "$T/old.json")" "is on the page"
+echo '{oops' >"$T/bad.json"
+has "broken JSON is refused" "$(k put $R gist "$T/bad.json" 2>&1 || true)" "not valid JSON"
+has "a review can't be done early" "$(k done $R 2>&1 || true)" "Still to write"
+for s in how-it-works interfaces proof loose-ends; do k skip $R $s "Nothing to show" >/dev/null; done
+has "then it can" "$(k done $R)" "Done"
+for i in 1 2 3 4 5 6; do k begin $R gist & done; wait; k put $R gist "$T/gist.json" >/dev/null
+is "commands at once don't lose each other's work" "$(jq '.parts|length' "$T/home/reviews/$R/review.json")" 8
+
+# A second look asks only for what moved.
+has "nothing moved, nothing to write" "$(k start --repo "$T/shop" | grep -c '`gist`' || true)" 0
+echo 'export const e = 6;' >>src/new.ts
+out=$(k start --repo "$T/shop")
+has "the second look says what moved" "$out" "src/new.ts (+1 -0)"; has "and asks for it again" "$out" "the code moved since"
+k put $R gist "$T/gist.json" >/dev/null
+
+# The app
+"$T/lib/5k" serve --port "$port" --home "$T/home" --library "$T/lib/sections" >"$T/serve.log" 2>&1 & server=$!
+for _ in $(seq 40); do curl -sf -o /dev/null $url/ && break; sleep 0.1; done
+has "the list shows it" "$(curl -s $url/)" "Add totals"
+has "the page opens" "$(curl -s $url/r/$R/gist)" "/frame/$R/gist"
+code=$(curl -s "$url/api/code/$R?path=src/cart.ts&from=1&to=3")
+is "code comes from Git, with new lines marked" "$(jq -c '[.lines[].added]' <<<"$code")" '[false,true,true]'
+is "and from before" "$(curl -s "$url/api/code/$R?path=src/cart.ts&side=base&from=2&to=2" | jq -r '.lines[0].text')" 'export const b = 2;'
+is "a file outside the repository can't be read" "$(curl -s "$url/api/code/$R?path=../../gitconfig" | jq .ok)" false
+is "nor one that was never committed" "$(curl -s "$url/api/code/$R?path=.env" | jq .ok)" false
+is "names can't leave the folder" "$(curl -s -o /dev/null -w '%{http_code}' --path-as-is "$url/media/$R/..%2Freview.json")" 400
+is "another host name is refused" "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: evil.example' $url/)" 403
+is "a request from another page is refused" "$(curl -s -o /dev/null -w '%{http_code}' -X POST $url/api/section/gist/off)" 403
+frame=$(curl -si "$url/frame/$R/gist")
+has "a view runs in a sandbox" "$frame" "sandbox allow-scripts; default-src 'none'"
+hasnt "without this page's rights" "$frame" "allow-same-origin"
+echo '{"now":"</script><script>alert(1)</script>"}' >"$T/x.json"; k put $R gist "$T/x.json" >/dev/null
+hasnt "data can't break out of its element" "$(curl -s "$url/frame/$R/gist")" "<script>alert"
+
+# Changing a section by asking
+settle() { for _ in $(seq 100); do s=$(jq -r .state "$1/draft.json"); [ "$s" = working ] || break; sleep 0.1; done; echo "$s"; }
+latest() { ls -td "$T/home/drafts/"*"$1" | head -1; }
+is "asking starts a draft" "$(post /api/ask/$R '{"section":"gist","text":"Make it better"}' | jq .ok)" true
+d=$(latest gist); is "which gets ready" "$(settle "$d")" ready; id=$(basename "$d")
+hasnt "the official section isn't touched yet" "$(cat "$T/lib/sections/gist/view.js")" "asked:"
+has "the draft shows on the page" "$(curl -s $url/r/$R/gist)" "draft=$id"
+has "Claude gets no tools that run or fetch" "$(cat "$FAKE_LOG")" "--tools Read,Edit,Write,Glob,Grep"
+is "a second draft of it has to wait" "$(post /api/ask/$R '{"section":"gist","text":"And this"}' | jq .ok)" false
+post /api/ask/$R "{\"section\":\"gist\",\"draft\":\"$id\",\"text\":\"More\"}" >/dev/null; is "asking again goes on" "$(settle "$d")" ready
+has "in the same conversation" "$(tail -1 "$FAKE_LOG")" "--resume s-1"
+echo junk >"$T/lib/unrelated"; git -C "$T/lib" add unrelated
+before=$(git -C "$T/lib" rev-parse HEAD)
+has "keeping it" "$(post "/api/draft/$id/keep")" "Every review from now on"
+is "is one commit" "$(git -C "$T/lib" rev-parse HEAD~1)" "$before"
+is "of that section alone" "$(git -C "$T/lib" show --name-only --format= HEAD)" sections/gist/view.js
+hasnt "with nobody added as an author" "$(git -C "$T/lib" log -1 --format=%B)" "Co-Authored-By"
+git -C "$T/lib" rm -q --cached unrelated; rm "$T/lib/unrelated"
+is "and can be undone" "$(post "/api/undo/$(git -C "$T/lib" rev-parse HEAD)" | jq .ok)" true
+hasnt "which puts it back" "$(cat "$T/lib/sections/gist/view.js")" "asked:"
+is "the first commit can't be undone" "$(post "/api/undo/$(git -C "$T/lib" rev-list --max-parents=0 HEAD)" | jq .ok)" false
+
+post /api/ask/$R '{"section":"gist","text":"Clash"}' >/dev/null; d=$(latest gist); settle "$d" >/dev/null; echo "// by hand" >>"$T/lib/sections/gist/view.js"
+has "a section somebody changed meanwhile isn't overwritten" "$(post "/api/draft/$(basename "$d")/keep")" "changed while the draft was open"
+post "/api/draft/$(basename "$d")/discard" >/dev/null; git -C "$T/lib" checkout -q sections
+
+post /api/ask/$R '{"section":"choices","text":"please fail"}' >/dev/null; d=$(latest choices); is "a failure is a failure" "$(settle "$d")" failed
+has "and says why" "$(jq -r '.said[-1].text' "$d/draft.json")" "Out of credit"; post "/api/draft/$(basename "$d")/discard" >/dev/null
+sleep 1; post /api/ask/$R '{"section":"choices","text":"point nowhere"}' >/dev/null; d=$(latest choices); is "a wrong pointer is sent back to be fixed" "$(settle "$d")" ready
+has "before anyone sees it" "$(cat "$d/work/data.json")" Mended; post "/api/draft/$(basename "$d")/discard" >/dev/null
+
+post /api/ask/$R '{"text":"Risky words"}' >/dev/null; d=$(latest new); is "a new section" "$(settle "$d")" ready
+post "/api/draft/$(basename "$d")/keep" >/dev/null
+is "joins the end of the list" "$(tail -1 "$T/lib/sections/order")" risky-words
+has "and this review" "$(curl -s $url/r/$R)" "Risky words"
+
+sleep 1; libhead=$(git -C "$T/lib" rev-parse HEAD); shophead=$(git rev-parse HEAD)
+post /api/ask/$R '{"section":"gist","scope":"repo","text":"Only here"}' >/dev/null; d=$(latest gist); settle "$d" >/dev/null
+has "a change for one repository" "$(post "/api/draft/$(basename "$d")/keep")" "for you to commit"
+is "goes in that repository" "$(tail -1 .fabrica/5k-pr-review/sections/gist/view.js)" "// asked: changed"
+is "leaves the library alone" "$(git -C "$T/lib" rev-parse HEAD)" "$libhead"; is "and doesn't commit there" "$(git rev-parse HEAD)" "$shophead"
+has "the page says whose it is" "$(curl -s $url/r/$R/gist)" "Only shop"
+
+# A repository's own settings
+mkdir -p .fabrica/5k-pr-review/sections/house; printf -- '---\ntitle: House rules\nasks: Are they kept?\n---\nCheck.\n' >.fabrica/5k-pr-review/sections/house/section.md
+printf 'sections:\n  off: [screens, proof]\n  order: [house]\nnotes: Say resident.\n' >.fabrica/5k-pr-review/settings.yaml
+out=$(k start --repo "$T/shop"); list=$(k sections --repo "$T/shop" | grep -v '^ ')
+has "its own section is asked for" "$out" "House rules"; has "its notes are passed on" "$out" "Say resident."
+is "it comes first" "$(head -1 <<<"$list" | cut -d' ' -f1)" house; hasnt "what it turned off is off" "$list" "proof"
+echo '{"blocks":[{"kind":"text","text":"Yes"}]}' >"$T/house.json"; k put $R house "$T/house.json" >/dev/null
+has "a section without a view still shows" "$(curl -s $url/view/$R/house)" "kit.blocks"
+
+# Arranging
+post /api/section/loose-ends/off >/dev/null; hasnt "a section can be turned off" "$(cat "$T/lib/sections/order")" loose-ends
+[ -d "$T/lib/sections/loose-ends" ] && ok || no "its folder stays"
+post /api/section/loose-ends/on >/dev/null; has "and on again" "$(cat "$T/lib/sections/order")" loose-ends
+post /api/section/loose-ends/up >/dev/null; is "and moved" "$(tail -1 "$T/lib/sections/order")" risky-words
+is "each is saved" "$(git -C "$T/lib" status --porcelain -uno)" ""
+
+# Every official section draws its own example, and its code parses.
+for s in "$root"/sections/*/; do s=$(basename "$s"); [ -f "$root/sections/$s/section.md" ] || continue; jq -e . "$root/sections/$s/example.json" >/dev/null && ok || no "$s: example.json"; has "$s: example frame" "$(curl -s "$url/frame/example/$s")" "/view/example/$s"; done
+chrome="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+if [ -x "$chrome" ]; then
+  for s in $(cat "$root/sections/order"); do
+    page=$("$chrome" --headless --disable-gpu --user-data-dir="$T/chrome" --virtual-time-budget=2000 --dump-dom "$url/frame/example/$s" 2>/dev/null)
+    hasnt "$s: draws without a mistake" "$page" 'class="k-trouble"'; hasnt "$s: draws something" "$page" '<div id="root"></div>'
+  done
+else echo "Chrome isn't here, so no view was drawn."; fi
+
+echo "$pass passed, $failed failed"; [ "$failed" = 0 ]

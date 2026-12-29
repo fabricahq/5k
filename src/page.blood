@@ -138,7 +138,7 @@ fn part_mark(part: Part, r: Review, s: Section) -> html.Html {
     }
 }
 
-pub struct Open { pub review: Review, pub sections: Vec<Section>, pub on: str, pub drafts: Vec<Draft>, pub doing: str, pub now: i64, pub stamp: str, pub frame: str, pub draft_frame: str, pub behind: u64 }
+pub struct Open { pub review: Review, pub sections: Vec<Section>, pub on: str, pub drafts: Vec<Draft>, pub doing: str, pub now: i64, pub stamp: str, pub frame: str, pub draft_frame: str, pub behind: u64, pub made: Vec<Section> }
 
 pub fn review_page(o: Open) -> html.Html {
     let r = o.review.clone()
@@ -151,7 +151,7 @@ pub fn review_page(o: Open) -> html.Html {
         let off = if part.state == "skipped" { "faint" } else { "" }
         nav.push(html"<a class=\"$off\" href=\"/r/${r.id}/${s.id}\" aria-current=\"${if on { "page" } else { "false" }}\">${icon(s.icon)}<span>${s.title}</span>${part_mark(part, r, s)}</a>")
     }
-    for d in o.drafts { if d.section.is_empty() { nav.push(html"<a href=\"/r/${r.id}/new.${d.id}\" aria-current=\"${if o.on == "new.${d.id}" { "page" } else { "false" }}\">${icon("add")}<span>New section</span><span class=\"st go\">${icon(if d.state == "working" { "working" } else { "edit" })}</span></a>") } }
+    for d in o.drafts { if d.section.is_empty() { nav.push(html"<a href=\"/r/${r.id}/new.${d.id}\" aria-current=\"${if o.on == "new.${d.id}" { "page" } else { "false" }}\">${icon("add")}<span>${o.made_title(d)}</span><span class=\"st go\">${icon(if d.state == "working" { "working" } else { "edit" })}</span></a>") } }
     let where = if r.pull > 0 { html"<a class=\"out\" href=\"${r.url}\" target=\"_blank\" rel=\"noopener\">#${r.pull} on GitHub ${icon("out")}</a>" } else { html"<span class=\"code\">${r.branch}</span>" }
     let (made, all) = tally(r)
     let standing = match r.standing(o.now) { "running" => html"<p class=\"state go\">${icon("working")}Writing, $made of $all</p>", "quiet" => html"<p class=\"state care\">${icon("quiet")}Stopped at $made of $all</p>", _ => html"" }
@@ -194,13 +194,19 @@ ${change_panel(o, s.id, s.title, mine)}
 """
 }
 
+/// What a section that is being added calls itself, once it does.
+fn Open.made_title(o: Open, d: Draft) -> str { for s in o.made { if s.id == d.id { return s.title.clone() } }; "New section" }
+
 fn new_section(o: Open) -> html.Html {
     let mine: Option<Draft> = .None
+    let title = "New section"
+    let asks = "Not part of any review until you keep it."
+    for s in o.made { if o.on == "new.${s.id}" { title = s.title.clone(); asks = s.asks.clone() } }
     for d in o.drafts { if o.on == "new.${d.id}" { mine = .Some(d.clone()) } }
     let body = if !o.draft_frame.is_empty() { html"<iframe id=\"view\" title=\"New section\" sandbox=\"allow-scripts\" data-src=\"\" data-draft=\"${o.draft_frame}\"></iframe>" } else { html"<div class=\"empty\"><h2>${if mine is .Some(_) { "Being written" } else { "A new section" }}</h2><p>${if mine is .Some(_) { "Claude is reading the code and writing the section for this review. That takes a few minutes." } else { "Say what you want to see. Claude writes it for this review first, so you can judge it on real code before it becomes part of every review." }}</p></div>" }
     html"""
 <main id="main" class="reader">
-<div class="top"><div><h2>New section</h2><p class="quiet">Not part of any review until you keep it.</p></div></div>
+<div class="top"><div><h2>$title${if title == "New section" { html"" } else { html"<span class=\"label\">Draft</span>" }}</h2><p class="quiet">$asks</p></div></div>
 <div class="stage" id="stage">$body</div>
 </main>
 ${change_panel(o, "", "New section", mine)}
@@ -219,7 +225,7 @@ fn change_panel(o: Open, section: str, title: str, draft: Option<Draft>) -> html
     }
     let choice = if state == "ready" { html"""
 <div class="choice">
-<div class="seg" role="group" aria-label="Show"><button type="button" data-show="now" ${html.flag("hidden", section.is_empty())}>Now</button><button type="button" data-show="draft" aria-pressed="true">Draft</button></div>
+${if section.is_empty() { html"" } else { html"<div class=\"seg\" role=\"group\" aria-label=\"Show\"><button type=\"button\" data-show=\"now\">Now</button><button type=\"button\" data-show=\"draft\" aria-pressed=\"true\">Draft</button></div>" }}
 <button class="go" type="button" data-post="/api/draft/$id/keep">Keep${if draft is .Some(d) { if d.scope == "repo" { " for $repo" } else { " for every review" } } else { "" }}</button>
 <button class="plain" type="button" data-post="/api/draft/$id/discard">Discard</button>
 </div>
