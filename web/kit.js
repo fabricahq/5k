@@ -23,6 +23,8 @@
     while (walker.nextNode()) {
       const n = walker.currentNode;
       if (n.nodeType === 8) { const m = /^k(\d+)$/.exec(n.data); if (m) holes.push([n, values[m[1]]]); continue; }
+      // A style element holds text, where a comment is not a comment.
+      if (n.tagName === "STYLE") { n.textContent = n.textContent.replace(/<!--k(\d+)-->/g, (_, i) => values[i] ?? ""); continue; }
       for (const a of [...n.attributes]) {
         const only = /^~k(\d+)~$/.exec(a.value);
         if (only) {
@@ -116,6 +118,9 @@
         shown.push(html`<div class=${`l${l.added ? (c.side === "base" ? " minus" : " plus") : ""}${focus.has(l.n) && some && !onlyFocus ? " focus" : ""}`}><i>${l.n}</i><span>${painted[i]}</span></div>`);
       });
       pre.replaceChildren(...shown);
+      // Where the code is taller than its place, start at the lines that matter.
+      const first = pre.querySelector(".focus");
+      if (first) requestAnimationFrame(() => { if (pre.scrollHeight > pre.clientHeight + 1) pre.scrollTop = first.offsetTop - 60; });
     };
     if (c.text !== undefined) { const n = c.from ?? 1; draw({ ok: true, lines: c.text.split("\n").map((text, i) => ({ n: n + i, text, added: (c.added ?? []).includes(n + i) })) }); }
     else {
@@ -217,6 +222,13 @@
           const y1 = down ? a.y + a.h : a.y, y2 = down ? b.y : b.y + b.h, bend = Math.max(18, Math.abs(y2 - y1) / 2);
           d = `M${x1} ${y1}C${x1} ${y1 + (down ? bend : -bend)} ${x2} ${y2 - (down ? bend : -bend)} ${x2} ${y2 + (down ? -2 : 2)}`;
           tip = [x2, y2 + (down ? -1 : 1), down ? 90 : 270];
+          // A line that would run behind a part it has nothing to do with goes around it.
+          const top = Math.min(y1, y2), bottom = Math.max(y1, y2);
+          const wall = parts.map((p) => ({ id: p.id, ...at(p.id) })).find((c) => c.id !== l.from && c.id !== l.to && c.y > top && c.y + c.h < bottom && Math.min(x1, x2) < c.x + c.w + 6 && Math.max(x1, x2) > c.x - 6);
+          if (wall) {
+            const right = (x1 + x2) / 2 > wall.x + wall.w / 2 || x1 > wall.x + wall.w, side = right ? Math.max(wall.x + wall.w + 16, Math.min(x1, x2)) : Math.min(wall.x - 16, Math.max(x1, x2)), my = wall.y + wall.h / 2, dir = down ? 1 : -1;
+            d = `M${x1} ${y1}C${x1} ${y1 + dir * 16} ${side} ${my - dir * (wall.h / 2 + 12)} ${side} ${my}C${side} ${my + dir * (wall.h / 2 + 8)} ${x2} ${y2 - dir * 22} ${x2} ${y2 - dir * 2}`;
+          }
         }
         const cls = `${l.status ?? "same"}${on && l.from !== on && l.to !== on ? " dim" : ""}`;
         out += `<path class="${cls}" d="${d}"/><path class="${cls}" d="M-6 -4L0 0L-6 4" style="stroke-dasharray:none" transform="translate(${tip[0]} ${tip[1]}) rotate(${tip[2]})"/>`;

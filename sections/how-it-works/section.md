@@ -9,7 +9,7 @@ Read the code end to end first: start where a person or a schedule sets somethin
 
 Write these parts. Leave a part out when the change has nothing for it.
 
-**`layers`**: three to seven, from what a person touches down to where data rests or leaves the system. Use the project's own layers, under names a newcomer understands. Each has an `id`, a `name` of one or two words, `what` it is for, and `paths`: pieces of file paths that belong to it. The first layer whose piece matches takes the file, so put narrow ones where they win. Together they should cover every changed file that isn't documentation.
+**`layers`**: three to seven, from what a person touches down to where data rests or leaves the system. Use the project's own layers, under names a newcomer understands. Each has an `id`, a `name` of one or two words, `what` it is for, and `paths`: pieces of file paths that belong to it. The longest piece that matches decides, so a folder can be one layer and a folder inside it another. Together they should cover every changed file that isn't documentation.
 
 **`flows`**: one to three things that happen, the most telling first. If the change replaces how something worked, make "before" a flow of its own so the two can be compared. Each has a `title` that says who does what ("Maria searches for a tenant"), `about` in one sentence, and four to ten `steps` in the order they happen. A step has:
 

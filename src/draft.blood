@@ -301,21 +301,28 @@ pub fn Place.arrange(p: Place, id: str, what: str) needs { std.sys.Fs, std.sys.P
     p.commit(["order"], said)?
 }
 
-pub struct Change { pub commit: str, pub at: i64, pub words: str }
+pub struct Change { pub commit: str, pub at: i64, pub words: str, pub undoable: bool }
 
-/// What was changed in a section, or in all of them, the newest first.
+/// What was changed in a section, or in all of them, the newest first. Only a commit that touches nothing but sections,
+/// and that has something before it, can be undone from here: any other holds more than the reader can see.
 pub fn Place.history(p: Place, path: str, count: u64) -> Vec<Change> needs { std.sys.Process } {
-    let r = git_in(p.library, ["log", "-$count", "--format=%H%x09%ct%x09%s", "--", path.clone()]).run()
+    let inside = git_in(p.library, ["rev-parse", "--show-prefix"]).run().out.trim()
+    let r = git_in(p.library, ["log", "-$count", "--full-diff", "--name-only", "--format=%x01%H%x09%ct%x09%P%x09%s", "--", path.clone()]).run()
     let out: Vec<Change> = []
-    for l in r.out.lines() { let c = l.split("\t"); if c.len() == 3 { out.push(Change { commit: c[0].clone(), at: std.num.parse_i64(c[1]) ?? 0, words: c[2].clone() }) } }
+    for l in r.out.lines() {
+        if l.starts_with("\u{1}") {
+            let c = l.split("\t")
+            if c.len() >= 4 { out.push(Change { commit: after(c[0], "\u{1}"), at: std.num.parse_i64(c[1]) ?? 0, words: c[3].clone(), undoable: !c[2].is_empty() && !inside.is_empty() }) }
+        } else if !l.is_empty() && out.len() > 0 && !l.starts_with(inside) { out[out.len() - 1].undoable = false }
+    }
     out
 }
 
 /// Undoes one kept change with a commit of its own.
 pub fn Place.undo(p: Place, commit: str) needs { std.sys.Process } fails { Trouble } {
     let known = false
-    for c in p.history(".", 200) { if c.commit == commit { known = true } }
-    if !known { fail Trouble { message: "That change isn't one of the sections'." } }
+    for c in p.history(".", 200) { if c.commit == commit && c.undoable { known = true } }
+    if !known { fail Trouble { message: "Only a change that touches nothing but sections can be undone here." } }
     let r = git_in(p.library, ["revert", "--no-edit", commit.clone()]).run()
     if !r.ok {
         let _ = git_in(p.library, ["revert", "--abort"]).run()

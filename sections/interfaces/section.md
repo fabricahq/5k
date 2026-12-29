@@ -1,5 +1,5 @@
 ---
-title: What others rely on
+title: Interfaces
 icon: plug
 asks: What do other code, services and people build on that is different now?
 ---

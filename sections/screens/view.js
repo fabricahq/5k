@@ -17,6 +17,6 @@ const css = `
 .says ul { list-style: disc; padding-left: 18px; margin-top: 6px; display: grid; gap: 3px; } .says li::marker { color: var(--soft); }
 .drawn { margin-top: 8px; }
 .shots { display: grid; gap: 18px; align-items: start; } .shots.n2 { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); } .shots.n3 { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
-.shots.n1 { max-width: 860px; }
+.shots.n1 { max-width: 620px; }
 figcaption { margin-top: 6px; }
 `;

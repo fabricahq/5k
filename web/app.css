@@ -121,11 +121,11 @@ a.row:focus-visible { outline-offset: -2px; border-radius: 12px; }
 .stage.boxed { height: 620px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
 
 /* Buttons */
-.go, .plain, .soft { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 7px 14px; border-radius: 8px; border: 1px solid transparent; font-weight: 550; cursor: pointer; white-space: nowrap; }
+button:is(.go, .plain, .soft) { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 7px 14px; border-radius: 8px; border: 1px solid transparent; font-weight: 550; cursor: pointer; white-space: nowrap; }
 button.go { background: var(--go-fill); color: var(--go-ink); }
 button.go:hover:not(:disabled) { filter: brightness(1.08); }
-.plain { background: transparent; border-color: var(--line); font-weight: 500; }
-.plain:hover { background: var(--wash); }
+button.plain { background: transparent; border-color: var(--line); font-weight: 500; }
+button.plain:hover { background: var(--wash); }
 .foot .plain { width: 100%; }
 button.soft { padding: 6px 12px; background: color-mix(in srgb, var(--ink) 6%, transparent); font-weight: 500; font-size: 13px; color: var(--ink); }
 button.soft:hover, button.soft[aria-expanded="true"] { background: color-mix(in srgb, var(--ink) 11%, transparent); }

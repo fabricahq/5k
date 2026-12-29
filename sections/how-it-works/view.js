@@ -42,13 +42,13 @@ view((data, kit) => {
   // The path through the layers, read like a line of music: down is deeper into the system, right is later.
   function score(flow, at, setAt) {
     const used = layers.filter((l) => flow.steps.some((s) => s.layer === l.id));
-    const n = flow.steps.length, row = 58, left = 118;
-    const y = (s) => used.findIndex((l) => l.id === s.layer) * row + 23;
+    const n = flow.steps.length, row = 62, left = 118;
+    const y = (s) => used.findIndex((l) => l.id === s.layer) * row + 29;
     const el = html`<div class="score" data-keep="score"><div class="sheet" style=${`height:${used.length * row}px;min-width:${left + n * 92}px`}>
       ${used.map((l, i) => html`<div class="lane" style=${`top:${i * row}px;height:${row}px`}><span title=${l.what ?? ""}>${l.name}</span></div>`)}
       <svg aria-hidden="true"></svg>
       ${flow.steps.map((s, i) => html`<button type="button" class=${`stop ${s.status ?? "same"}${i < at ? " past" : ""}`} data-focus=${`stop-${i}`} aria-current=${i === at ? "step" : false} style=${`top:${y(s)}px;left:calc(${left}px + (100% - ${left}px) * ${(i + 0.5) / n})`} onclick=${() => setAt(i)}><b>${i + 1}</b><span>${s.part}</span></button>`)}
-      ${flow.steps.map((s, i) => s.wait && i > 0 && html`<span class="wait" style=${`top:${(y(s) + y(flow.steps[i - 1])) / 2}px;left:calc(${left}px + (100% - ${left}px) * ${i / n})`}>${s.wait}</span>`)}
+      ${flow.steps.map((s, i) => s.wait && i > 0 && html`<span class="wait" style=${`top:${y(s) - 21}px;left:calc(${left}px + (100% - ${left}px) * ${(i + 0.5) / n})`}>${s.wait}</span>`)}
     </div></div>`.firstChild;
     const sheet = el.firstElementChild, svg = el.querySelector("svg");
     new ResizeObserver(() => {
@@ -91,14 +91,15 @@ view((data, kit) => {
   // Every changed file, in the layer it belongs to and as wide as its change. Nothing is left out.
   function byLayer() {
     const [open, setOpen] = kit.state("file", null);
-    const home = (f) => layers.find((l) => l.paths?.some((p) => f.path.includes(p)))?.id ?? "";
+    // The most exact match wins, so a folder can be one layer and a folder inside it another.
+    const home = (f) => layers.flatMap((l) => (l.paths ?? []).filter((p) => f.path.includes(p)).map((p) => [p.length, l.id])).sort((a, b) => b[0] - a[0])[0]?.[1] ?? "";
     const rows = [...layers, { id: "", name: "Elsewhere", what: "Files that belong to none of these layers." }].map((l) => ({ ...l, files: code.filter((f) => home(f) === l.id).sort((a, b) => size(b) - size(a)) })).filter((l) => l.files.length);
     const most = Math.max(...rows.map((l) => l.files.reduce((n, f) => n + size(f), 0)));
     const chosen = code.find((f) => f.path === open);
     return html`<p class="soft about">Each block is a changed file, as wide as its change. Solid is code, striped is tests, outlined is generated.</p>
       <div class="layers">${rows.map((l) => {
         const total = l.files.reduce((n, f) => n + size(f), 0), logic = l.files.filter((f) => f.kind === "code");
-        return html`<div class="layer"><div><strong>${l.name}</strong><span class="soft small">${logic.length} of code, ${l.files.length - logic.length} tests or generated</span></div><div class="blocks" style=${`width:${Math.max(6, (total / most) * 100)}%`}>${l.files.map((f) => html`<button type="button" class=${`${f.kind} ${f.status}`} style=${`flex-grow:${size(f)}`} title=${`${f.path}  +${f.added} −${f.removed}`} aria-label=${f.path} data-focus=${`file-${f.path}`} aria-pressed=${String(f.path === open)} onclick=${() => setOpen(f.path === open ? null : f.path)}><span>${f.path.split("/").pop()}</span></button>`)}</div></div>`;
+        return html`<div class="layer"><div><strong>${l.name}</strong><span class="soft small">${logic.length} code, ${l.files.length - logic.length} other</span></div><div class="blocks" style=${`width:${Math.max(6, (total / most) * 100)}%`}>${l.files.map((f) => html`<button type="button" class=${`${f.kind} ${f.status}`} style=${`flex-grow:${size(f)}`} title=${`${f.path}  +${f.added} −${f.removed}`} aria-label=${f.path} data-focus=${`file-${f.path}`} aria-pressed=${String(f.path === open)} onclick=${() => setOpen(f.path === open ? null : f.path)}><span>${f.path.split("/").pop()}</span></button>`)}</div></div>`;
       })}</div>
       ${chosen && html`<section class="detail"><div class="bar">${kit.file(chosen.path)}<span>${kit.mark(chosen.status)} ${kit.count(chosen.added, chosen.removed)}</span></div>${kit.diff(chosen)}</section>`}`;
   }
@@ -113,11 +114,11 @@ const css = `
 .flows button span { color: var(--soft); font-size: 13px; }
 .flows button:hover { background: var(--wash); }
 .flows button[aria-pressed="true"] { background: var(--card); border-color: var(--ink); }
-.score { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--card); padding: 8px 0 4px; }
+.score { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--card); padding: 4px 0; }
 .sheet { position: relative; }
 .lane { position: absolute; left: 0; right: 0; }
 .lane + .lane { border-top: 1px solid var(--line); }
-.lane span { position: sticky; left: 0; display: inline-block; width: 108px; padding: 12px 6px 0 16px; font-size: 13px; line-height: 1.3; color: var(--soft); }
+.lane span { position: sticky; left: 0; display: inline-block; width: 108px; padding: 18px 6px 0 16px; font-size: 13px; line-height: 1.3; color: var(--soft); }
 .sheet svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .sheet path { fill: none; stroke: color-mix(in srgb, var(--soft) 45%, transparent); stroke-width: 1.6; }
 .sheet path.past { stroke: var(--ink); }
@@ -143,6 +144,7 @@ const css = `
 .carries { margin-top: 8px; padding: 10px 0; overflow: hidden; }
 .carries h3 { padding: 0 14px 6px; font-size: 13px; font-weight: 500; color: var(--soft); }
 .none { padding: 14px 0; }
+.step .k-code pre { max-height: 340px; }
 .all { display: grid; gap: 20px; }
 .all li { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 14px; }
 .all li p { margin: 2px 0 8px; }

@@ -219,7 +219,7 @@ fn change_panel(o: Open, section: str, title: str, draft: Option<Draft>) -> html
     }
     let choice = if state == "ready" { html"""
 <div class="choice">
-<div class="seg" role="group" aria-label="Show"><button type="button" data-show="now" ${if section.is_empty() { html"hidden" } else { html"" }}>Now</button><button type="button" data-show="draft" aria-pressed="true">Draft</button></div>
+<div class="seg" role="group" aria-label="Show"><button type="button" data-show="now" ${html.flag("hidden", section.is_empty())}>Now</button><button type="button" data-show="draft" aria-pressed="true">Draft</button></div>
 <button class="go" type="button" data-post="/api/draft/$id/keep">Keep${if draft is .Some(d) { if d.scope == "repo" { " for $repo" } else { " for every review" } } else { "" }}</button>
 <button class="plain" type="button" data-post="/api/draft/$id/discard">Discard</button>
 </div>
@@ -229,7 +229,7 @@ fn change_panel(o: Open, section: str, title: str, draft: Option<Draft>) -> html
     let scope = if state.is_empty() { html"<fieldset class=\"scope\"><legend>Use it for</legend><label><input type=\"radio\" name=\"scope\" value=\"library\" checked><span>Every review</span></label><label><input type=\"radio\" name=\"scope\" value=\"repo\"><span>Only $repo</span></label></fieldset>" } else { html"" }
     let form = if state == "working" { html"<button class=\"plain\" type=\"button\" data-post=\"/api/draft/$id/discard\">Stop</button>" } else { html"<form id=\"ask\" data-section=\"$section\" data-draft=\"$id\"><textarea id=\"ask-text\" rows=\"${if state.is_empty() { "4" } else { "2" }}\" placeholder=\"$hint\" aria-label=\"What should be different\"></textarea>$scope<button class=\"${if state == "ready" { "plain" } else { "go" }}\" type=\"submit\">${if state.is_empty() { if section.is_empty() { "Write it" } else { "Change it" } } else { "Ask again" }}</button></form>" }
     html"""
-<aside id="change" data-state="$state" ${if state.is_empty() && !section.is_empty() { html"hidden" } else { html"" }}>
+<aside id="change" data-state="$state" ${html.flag("hidden", state.is_empty() && !section.is_empty())}>
 <div class="head"><h2>${if section.is_empty() { "Add a section" } else { "Change this section" }}</h2><button class="x" type="button" id="close-change" aria-label="Close">${icon("failed")}</button></div>
 <div id="talk" data-live data-draft-state="$state"><ol class="talk">$talk</ol>$choice$form</div>
 </aside>
@@ -243,7 +243,7 @@ pub fn sections_page(on: [Section], off: [Section], history: [Change], library: 
     let last = on.len
     for i in 0..on.len {
         let s = on[i].clone()
-        rows.push(html"<div class=\"row\"><span class=\"mark\">${icon(s.icon)}</span><a class=\"t\" href=\"/sections/${s.id}\">${s.title}</a><span class=\"acts\"><button type=\"button\" title=\"Move up\" aria-label=\"Move ${s.title} up\" data-post=\"/api/section/${s.id}/up\" ${if i == 0 { html"disabled" } else { html"" }}>${icon("up")}</button><button type=\"button\" title=\"Move down\" aria-label=\"Move ${s.title} down\" data-post=\"/api/section/${s.id}/down\" ${if i + 1 == last { html"disabled" } else { html"" }}>${icon("down")}</button><button type=\"button\" title=\"Turn off\" aria-label=\"Turn off ${s.title}\" data-post=\"/api/section/${s.id}/off\">${icon("off")}</button></span><span class=\"m\">${s.asks}</span></div>")
+        rows.push(html"<div class=\"row\"><span class=\"mark\">${icon(s.icon)}</span><a class=\"t\" href=\"/sections/${s.id}\">${s.title}</a><span class=\"acts\"><button type=\"button\" title=\"Move up\" aria-label=\"Move ${s.title} up\" data-post=\"/api/section/${s.id}/up\" ${html.flag("disabled", i == 0)}>${icon("up")}</button><button type=\"button\" title=\"Move down\" aria-label=\"Move ${s.title} down\" data-post=\"/api/section/${s.id}/down\" ${html.flag("disabled", i + 1 == last)}>${icon("down")}</button><button type=\"button\" title=\"Turn off\" aria-label=\"Turn off ${s.title}\" data-post=\"/api/section/${s.id}/off\">${icon("off")}</button></span><span class=\"m\">${s.asks}</span></div>")
     }
     let spare: Vec<html.Html> = [html"<div class=\"row\"><span class=\"mark\">${icon(s.icon)}</span><a class=\"t\" href=\"/sections/${s.id}\">${s.title}</a><span class=\"acts\"><button type=\"button\" class=\"wide\" data-post=\"/api/section/${s.id}/on\">Turn on</button></span><span class=\"m\">${s.asks}</span></div>" for s in off]
     let more = if off.len > 0 { html"<section class=\"group\"><h2>Turned off<span class=\"n\">${off.len}</span></h2><div class=\"rows\">$spare</div></section>" } else { html"" }
@@ -256,7 +256,7 @@ pub fn sections_page(on: [Section], off: [Section], history: [Change], library: 
 
 fn history_list(history: [Change], now: i64) -> html.Html {
     if history.len == 0 { return html"" }
-    let rows: Vec<html.Html> = [html"<li><span>${c.words}</span><span class=\"quiet\">${ago(c.at, now)}</span><button type=\"button\" class=\"link\" data-post=\"/api/undo/${c.commit}\">Undo</button></li>" for c in history]
+    let rows: Vec<html.Html> = [html"<li><span>${c.words}</span><span class=\"quiet\">${ago(c.at, now)}</span>${if c.undoable { html"<button type=\"button\" class=\"link\" data-post=\"/api/undo/${c.commit}\">Undo</button>" } else { html"<span></span>" }}</li>" for c in history]
     html"<section class=\"group\"><h2>Changes</h2><ul class=\"history\">$rows</ul></section>"
 }
 

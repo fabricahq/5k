@@ -16,7 +16,6 @@ const SECTION: u32 = 5
 const FRAME: u32 = 6
 const VIEW: u32 = 7
 const MEDIA: u32 = 8
-const ASSET: u32 = 9
 const STAMP: u32 = 10
 const CODE: u32 = 11
 const DIFF: u32 = 12
@@ -48,7 +47,9 @@ pub layer App.Fivek(w: Web): http.App needs { std.sys.Fs, std.sys.Process, std.s
         b.add(.Get, "/frame/{id}/{section}", FRAME)?
         b.add(.Get, "/view/{id}/{section}", VIEW)?
         b.add(.Get, "/media/{id}/{name}", MEDIA)?
-        for a in ASSETS { b.add(.Get, "/${a.0}", ASSET)? }
+        // Each file has a number of its own, from 100 up.
+        let file: u32 = 100
+        for a in ASSETS { b.add(.Get, "/${a.0}", file)?; file += 1 }
         b.add(.Get, "/api/stamp", STAMP)?
         b.add(.Get, "/api/code/{id}", CODE)?
         b.add(.Get, "/api/diff/{id}", DIFF)?
@@ -65,7 +66,7 @@ pub layer App.Fivek(w: Web): http.App needs { std.sys.Fs, std.sys.Process, std.s
         let host = req.header("Host") ?? ""
         if !own_host(host) { return http.Response.text(403, "5k-pr-review answers only at localhost.") }
         let id = req.route_id()
-        let answer = if id >= ASK {
+        let answer = if id >= ASK && id < 100 {
             // A page elsewhere can post to localhost, but it can't add this header without being asked, and it is refused.
             if req.header("X-5k") is .None { http.Response.text(403, "Not from 5k-pr-review.") } else { act_on(w, req) }
         } else { show(w, req) }
@@ -165,7 +166,7 @@ fn show(w: Web, req: http.Request) -> http.Response needs { std.sys.Fs, std.sys.
             let bytes = std.sys.Fs.read("${p.review_dir(a)}/media/$name") catch { std.sys.IoError { .. } => return not_found() }
             http.Response.bytes(200, bytes).with_content_type(kind)
         }
-        9 => {
+        n if n >= 100 => {
             let name = after(text_of(req.path()), "/")
             for x in ASSETS { if x.0 == name { return http.Response.text(200, read("${p.web}/$name")).with_content_type(x.1) } }
             not_found()
@@ -196,8 +197,9 @@ fn shown(p: Place, review: str, section: str, draft: str) -> Option<Section> nee
 
 @derive(std.Json) struct Around { example: bool = false, title: str = "", repo: str = "", branch: str = "", base: str = "", url: str = "", pull: u64 = 0, media: str = "", files: Vec<File> = [], sections: Vec<str> = [] }
 
-/// JSON inside a page: a `<` in it must not end the script element early.
-fn in_page(json: str) -> html.Html { html.Html.raw_trusted(json.replace("<", "\\u003c")) }
+/// JSON inside a page, as an element that isn't run. A `<` in it must not end the element early. The template leaves out
+/// anything put inside a script element, so the element is made here, whole.
+fn in_page(id: str, json: str) -> html.Html { html.Html.raw_trusted("<script type=\"application/json\" id=\"$id\">${json.replace("<", "\\u003c")}</script>") }
 
 fn frame(p: Place, review: str, section: str, draft: str) -> http.Response needs { std.sys.Fs, std.sys.Process } {
     let s = shown(p, review, section, draft) ?? return not_found()
@@ -221,8 +223,8 @@ fn frame(p: Place, review: str, section: str, draft: str) -> http.Response needs
 </head>
 <body>
 <div id="root"></div>
-<script type="application/json" id="data">${in_page(data)}</script>
-<script type="application/json" id="around">${in_page(std.json.encode(around))}</script>
+${in_page("data", data)}
+${in_page("around", std.json.encode(around))}
 <script src="/kit.js"></script>
 <script src="$from"></script>
 </body>
@@ -320,7 +322,7 @@ fn serve(p: Place, a: Args, me: str) -> u8 needs { std.sys.Fs, std.sys.Process, 
         provide { App.Fivek(w) } { http.serve_with(port.to_u16(), options, { _ => if owner.is_empty() || cmd(["kill", "-0", owner.clone()]).run().ok { .Continue } else { .Stop } })? }
     } catch {
         std.sys.IoError { path, kind } => fail Trouble { message: "Could not listen on port $port: $kind $path" }
-        _ => fail Trouble { message: "The web server could not start." }
+        e => fail Trouble { message: "The web server could not start: $e" }
     }
     0
 }
