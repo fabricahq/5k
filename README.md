@@ -52,6 +52,18 @@ What you keep is a commit in this checkout, and every review on this Mac uses it
 
 A review finds its thread by itself: the one that opened the pull request, or the one the review runs in. This needs T3 Code's `t3` command. Without it, copy the question instead.
 
+## Settings
+
+- **General**: get the newest sections before each review, and share what you keep as soon as you keep it.
+- **Ask the thread**: on when T3 Code is installed, unless you turn it off.
+- **Changing sections**: which Claude model writes drafts.
+- **Another way**: which of the three reviewers take part. It shows which ones this Mac has.
+- **Each repository**: which sections it shows, what branches are compared with, and notes for whoever writes a review. These are yours, on this Mac. **Copy the file** gives you the same as a `settings.yaml` to commit for everybody.
+
+## The rules it checks
+
+Design principles holds a change against the same rules agents build by: the ones a project takes in with [Trail Guide](https://trailguide.fabricahq.com), or [Fabrica's public library](https://github.com/fabricahq/public-library) where it takes in none. A review reads the newest rules on the library's main branch, with the project's own versions in place of the library's. So a rule counts in reviews from the day it is merged, and in building from the release that has it.
+
 ## For one repository
 
 ```

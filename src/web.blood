@@ -28,6 +28,10 @@ const READ: u32 = 24
 const THREAD_ASK: u32 = 25
 const THREAD_USE: u32 = 26
 const THREADS: u32 = 14
+const SETTINGS: u32 = 15
+const SETTINGS_AT: u32 = 16
+const LOGO: u32 = 17
+const CHOOSE: u32 = 27
 
 const ASSETS: [(str, str); 5] = [("app.css", "text/css; charset=utf-8"), ("app.js", "text/javascript; charset=utf-8"), ("kit.css", "text/css; charset=utf-8"), ("kit.js", "text/javascript; charset=utf-8"), ("icon.svg", "image/svg+xml")]
 
@@ -65,6 +69,10 @@ pub layer App.Fivek(w: Web): http.App needs { std.sys.Fs, std.sys.Process, std.s
         b.add(.Post, "/api/thread/{id}/ask", THREAD_ASK)?
         b.add(.Post, "/api/thread/{id}/use", THREAD_USE)?
         b.add(.Get, "/api/threads/{id}", THREADS)?
+        b.add(.Get, "/settings", SETTINGS)?
+        b.add(.Get, "/settings/{pane}", SETTINGS_AT)?
+        b.add(.Get, "/logos/{name}", LOGO)?
+        b.add(.Post, "/api/settings", CHOOSE)?
     }
 
     fn handle(mut req: http.Request) -> http.Response {
@@ -99,10 +107,11 @@ fn stamp_for(p: Place, path: str, now: i64) -> str needs { std.sys.Fs, std.sys.P
         parts.push(read("${p.review_dir(id)}/talk.json"))
         for d in p.drafts(id) { parts.push(std.json.encode(d)); if d.state == "working" { parts.push(p.doing(d)) } }
         let on = if bits.len() > 3 { bits[3].clone() } else { "" }
-        for s in p.sections(r.dir) { parts.push(s.recipe_mark()); parts.push("${s.id}${s.title}${s.asks}${s.icon}"); if s.id == on || on.is_empty() { parts.push(sha256(read(s.view))); parts.push(sha256(read("${p.review_dir(id)}/parts/${s.id}.json"))) } }
+        for s in p.sections(r.dir, r.repo) { parts.push(s.recipe_mark()); parts.push("${s.id}${s.title}${s.asks}${s.icon}"); if s.id == on || on.is_empty() { parts.push(sha256(read(s.view))); parts.push(sha256(read("${p.review_dir(id)}/parts/${s.id}.json"))) } }
     } else {
         for r in p.reviews() { parts.push("${r.id}${r.touched}${r.seen}${r.standing(now)}${std.json.encode(r.parts)}") }
         parts.push(read("${p.library}/order"))
+        if path.starts_with("/settings") { parts.push(read("${p.home}/settings.json")); for r in known_repos(p) { parts.push(read("${p.home}/repos/${r.slug}.json")); parts.push(read("${own_dir(r.dir)}/settings.yaml")) } }
         parts.push(git_in(p.library, ["rev-parse", "HEAD"]).run().out.clone())
         if path.starts_with("/sections/") { if p.section("", after(path, "/sections/")) is .Some(s) { parts.push(sha256("${read(s.view)}${s.recipe}${read(s.example)}")) } }
     }
@@ -135,7 +144,7 @@ fn show(w: Web, req: http.Request) -> http.Response needs { std.sys.Fs, std.sys.
         1 => http.Response.html(200, home_page(p.reviews().view_of(), t, stamp_for(p, "/", t)))
         2 | 3 => {
             let .Some(r) = p.load(a) else { return http.Response.html(404, missing_page(p.reviews().view_of(), t)) }
-            let sections = p.sections(r.dir)
+            let sections = p.sections(r.dir, r.repo)
             let on = req.param(1) ?? ""
             if on.is_empty() {
                 // The first section that is written, or the first one.
@@ -156,9 +165,9 @@ fn show(w: Web, req: http.Request) -> http.Response needs { std.sys.Fs, std.sys.
                     if d.state == "ready" { if p.draft_section(d) is .Some(s) { draft_frame = frame_url(p, a, s, read("${p.draft_dir(d.id)}/work/data.json"), d.id) } }
                 }
             }
-            http.Response.html(200, review_page(Open { review: r.clone(), sections, on: on.clone(), drafts, doing, now: t, stamp: stamp_for(p, "/r/$a/$on", t), frame, draft_frame, behind: behind(r), made, notes: p.notes(a) }))
+            http.Response.html(200, review_page(Open { review: r.clone(), sections, on: on.clone(), drafts, doing, now: t, stamp: stamp_for(p, "/r/$a/$on", t), frame, draft_frame, behind: behind(r), made, notes: p.notes(a), thread_on: p.prefs().thread && t3_here() }))
         }
-        4 => http.Response.html(200, sections_page(p.sections("").view_of(), p.library_spare().view_of(), p.history(".", 12).view_of(), p.library, t, p.reviews().view_of(), stamp_for(p, "/sections", t)))
+        4 => http.Response.html(200, sections_page(p.sections("", "").view_of(), p.library_spare().view_of(), p.history(".", 12).view_of(), p.library, t, p.reviews().view_of(), stamp_for(p, "/sections", t)))
         5 => {
             let .Some(s) = p.section("", a) else { return http.Response.html(404, missing_page(p.reviews().view_of(), t)) }
             let frame = if s.example.is_empty() { "" } else { frame_url(p, "example", s, read(s.example), "") }
@@ -193,9 +202,49 @@ fn show(w: Web, req: http.Request) -> http.Response needs { std.sys.Fs, std.sys.
             http.Response.text(200, clip(at_git(r.git, args).run().out, 400_000))
         }
         13 => { let .Some(d) = p.draft(a) else { return not_found() }; http.Response.text(200, p.draft_diff(d)) }
+        15 | 16 => {
+            let .Some(page) = settings_page(gather(p, req.param(0) ?? ""), stamp_for(p, "/settings/$a", t)) else { return http.Response.html(404, missing_page(p.reviews().view_of(), t)) }
+            http.Response.html(200, page)
+        }
+        17 => {
+            for x in ["claude", "openai", "google"] { if "$x.svg" == a { return http.Response.text(200, read("${p.web}/logos/$x.svg")).with_content_type("image/svg+xml") } }
+            not_found()
+        }
         14 => { let .Some(r) = p.load(a) else { return not_found() }; http.Response.json(200, threads_of(r.dir)) }
         _ => not_found()
     }
+}
+
+/// The repositories reviewed here, each by the checkout used last.
+fn known_repos(p: Place) -> Vec<Known> needs { std.sys.Fs } {
+    let out: Vec<Known> = []
+    for r in p.reviews() {
+        let had = false
+        for x in out { if x.repo == r.repo { had = true } }
+        if !had && exists(r.dir) { out.push(Known { slug: slug(r.repo), repo: r.repo.clone(), dir: r.dir.clone() }) }
+    }
+    out.sort_by { (a: Known, b: Known) -> Ordering => std.Ord.cmp(after_last(a.repo, "/"), after_last(b.repo, "/")) }
+    out
+}
+
+/// What a pane of Settings shows. Only that pane's facts are looked up, since some take a moment.
+fn gather(p: Place, pane: str) -> Chosen needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let repos = known_repos(p)
+    let s = Chosen { pane: pane.clone(), prefs: p.prefs(), repos: [], t3: T3 { path: "", version: "", answers: false }, claude: false, commands: [], library: p.library.clone(), version: "", upstream: "", sections: [], mine: RepoPrefs {}, theirs: Settings {}, branch: "" }
+    let any = if repos.len() > 0 { repos[0].dir.clone() } else { "" }
+    match pane {
+        "" => {
+            s.version = git_in(p.library, ["log", "-1", "--format=%s, %cr"]).run().out.trim()
+            let up = git_in(p.library, ["rev-parse", "--abbrev-ref", "@{upstream}"]).run()
+            if up.ok { s.upstream = repo_of(p.library) }
+        }
+        "thread" => s.t3 = look_for_t3(any)
+        "sections" => s.claude = found("claude")
+        "reviewers" => { for r in REVIEWERS { if found(r.2) { s.commands.push(r.2.clone()) } } }
+        _ => { for r in repos { if "repo.${r.slug}" == pane { s.sections = p.all_sections(r.dir); s.mine = p.repo_prefs(r.repo); s.theirs = read_settings(r.dir); s.branch = default_branch(r.dir) } } }
+    }
+    s.repos = repos
+    s
 }
 
 /// The section a frame shows: a draft of it, the review's own, or the library's with its example.
@@ -206,20 +255,20 @@ fn shown(p: Place, review: str, section: str, draft: str) -> Option<Section> nee
     p.section(r.dir, section)
 }
 
-@derive(std.Json) struct Around { example: bool = false, title: str = "", repo: str = "", branch: str = "", base: str = "", url: str = "", pull: u64 = 0, media: str = "", files: Vec<File> = [], sections: Vec<str> = [] }
+@derive(std.Json) struct Around { example: bool = false, thread: bool = true, title: str = "", repo: str = "", branch: str = "", base: str = "", url: str = "", pull: u64 = 0, media: str = "", files: Vec<File> = [], sections: Vec<str> = [] }
 
 /// JSON inside a page, as an element that isn't run. A `<` in it must not end the element early. The template leaves out
 /// anything put inside a script element, so the element is made here, whole.
 fn in_page(id: str, json: str) -> html.Html { html.Html.raw_trusted("<script type=\"application/json\" id=\"$id\">${json.replace("<", "\\u003c")}</script>") }
 
-fn frame(p: Place, review: str, section: str, draft: str) -> http.Response needs { std.sys.Fs, std.sys.Process } {
+fn frame(p: Place, review: str, section: str, draft: str) -> http.Response needs { std.sys.Fs, std.sys.Process, std.sys.Env } {
     let s = shown(p, review, section, draft) ?? return not_found()
     let around = Around { example: review == "example" }
     let data = ""
     if review == "example" { data = read(s.example) } else {
         let .Some(r) = p.load(review) else { return not_found() }
         data = if draft.is_empty() { read("${p.review_dir(review)}/parts/$section.json") } else { read("${p.draft_dir(draft)}/work/data.json") }
-        around = Around { title: r.title.clone(), repo: r.repo.clone(), branch: r.branch.clone(), base: r.base_name.clone(), url: r.url.clone(), pull: r.pull, media: "/media/$review/", files: changed(r.git, r.base, r.head), sections: [x.id.clone() for x in r.parts if x.state == "ready"] }
+        around = Around { thread: p.prefs().thread && t3_here(), title: r.title.clone(), repo: r.repo.clone(), branch: r.branch.clone(), base: r.base_name.clone(), url: r.url.clone(), pull: r.pull, media: "/media/$review/", files: changed(r.git, r.base, r.head), sections: [x.id.clone() for x in r.parts if x.state == "ready"] }
     }
     if data.trim().is_empty() { data = "{}" }
     let from = "/view/$review/${s.id}${if draft.is_empty() { "" } else { "?draft=$draft" }}"
@@ -286,6 +335,7 @@ fn Cmd.run_for(c: Cmd, path: str, old: bool) -> Vec<u64> needs { std.sys.Process
 
 @derive(std.Json) struct Wish { section: str = "", scope: str = "library", text: str = "", draft: str = "", model: str = "" }
 @derive(std.Json) struct Question { text: str = "", section: str = "", thread: str = "" }
+@derive(std.Json) struct Choice { set: str = "", to: str = "", repo: str = "" }
 @derive(std.Json) struct Answer { ok: bool, message: str = "", go: str = "" }
 
 fn say(ok: bool, message: str, go: str) -> http.Response { http.Response.json(if ok { 200 } else { 409 }, Answer { ok, message: message.clone(), go: go.clone() }) }
@@ -317,6 +367,12 @@ fn act_on(w: Web, req: http.Request) -> http.Response needs { std.sys.Fs, std.sy
                 r.seen = now()
                 p.keep(r)?
                 say(true, "", "/")
+            }
+            27 => {
+                let c = std.json.decode<Choice>(text_of(req.body_bytes())) catch { std.json.Bad { .. } => return say(false, "That request could not be read.", "") }
+                if c.repo.is_empty() { p.choose(c.set, c.to)?; return say(true, "", "") }
+                for r in known_repos(p) { if r.repo == c.repo { p.choose_for(r.dir, r.repo, c.set, c.to)?; return say(true, "", "") } }
+                say(false, "That repository hasn't been reviewed here.", "")
             }
             25 | 26 => {
                 let q = std.json.decode<Question>(text_of(req.body_bytes())) catch { std.json.Bad { .. } => return say(false, "That request could not be read.", "") }

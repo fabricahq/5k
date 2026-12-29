@@ -11,6 +11,20 @@ namespace fivek
 @derive(Eq, Show, std.Json)
 pub struct Note { pub id: str = "", pub who: str = "you", pub text: str = "", pub at: i64 = 0, pub state: str = "done", pub section: str = "" }
 
+/// T3 Code on this Mac: its command, or nothing, and whether the app behind it answers.
+pub struct T3 { pub path: str, pub version: str, pub answers: bool }
+
+pub fn t3_here() -> bool needs { std.sys.Env, std.sys.Fs, std.sys.Process } { let at = t3(); exists(at) || found(at) }
+
+pub fn look_for_t3(dir: str) -> T3 needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
+    if !t3_here() { return T3 { path: "", version: "", answers: false } }
+    let v = cmd([t3(), "--version"]).within(1).run().out.trim()
+    let last = v.split("\n")
+    // Only a running app can list threads.
+    let answers = cmd([t3(), "thread", "list", "--project", if dir.is_empty() { "." } else { dir.clone() }, "--json"]).within(1).run().ok
+    T3 { path: t3(), version: "Version ${after(after_last(last[last.len() - 1], " "), "v")}", answers }
+}
+
 fn t3() -> str needs { std.sys.Env, std.sys.Fs } {
     let given = std.sys.Env.var("FIVEK_T3") ?? ""
     if !given.is_empty() { return given }

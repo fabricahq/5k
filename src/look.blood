@@ -84,7 +84,7 @@ fn said(dir: str, args: [str]) -> str needs { std.sys.Process } { let r = git_in
 
 @derive(std.Json) struct PullInfo { number: u64 = 0, title: str = "", url: str = "", baseRefName: str = "", headRefName: str = "", headRefOid: str = "" }
 
-pub struct Ask { pub dir: str, pub base: str = "", pub pull: u64 = 0, pub title: str = "", pub agent: str = "" }
+pub struct Ask { pub dir: str, pub base: str = "", pub pull: u64 = 0, pub title: str = "", pub agent: str = "", pub mine: RepoPrefs = RepoPrefs {} }
 
 /// Works out what to review. For a pull request the commits are fetched and the checkout stays as it is; otherwise it is
 /// the current branch with whatever isn't committed yet.
@@ -115,7 +115,7 @@ pub fn find_change(ask: Ask, scratch: str) -> Review needs { std.sys.Process, st
     }
     r.id = slug("${after_last(repo, "/")}-${r.branch}")
 
-    let wanted = if !ask.base.is_empty() { ask.base.clone() } else if ask.pull > 0 { info.baseRefName.clone() } else if !set.base.is_empty() { set.base.clone() } else { default_branch(dir) }
+    let wanted = if !ask.base.is_empty() { ask.base.clone() } else if ask.pull > 0 { info.baseRefName.clone() } else if !ask.mine.base.is_empty() { ask.mine.base.clone() } else if !set.base.is_empty() { set.base.clone() } else { default_branch(dir) }
     if !is_ref(wanted) { fail Trouble { message: "\"$wanted\" can't be the base of a review." } }
     r.base_name = wanted.clone()
     let from = if !said(dir, ["rev-parse", "--verify", "--quiet", "refs/remotes/origin/$wanted"]).is_empty() { "refs/remotes/origin/$wanted" } else { wanted.clone() }
@@ -130,6 +130,9 @@ pub fn find_change(ask: Ask, scratch: str) -> Review needs { std.sys.Process, st
     if r.title.is_empty() { r.title = said(dir, ["log", "-1", "--format=%s", "HEAD"]) }
     r
 }
+
+/// `owner/name` of the repository a folder is in.
+pub fn repo_of(dir: str) -> str needs { std.sys.Process } { let url = said(dir, ["remote", "get-url", "origin"]); if url.is_empty() { after_last(said(dir, ["rev-parse", "--show-toplevel"]), "/") } else { repo_name(url) } }
 
 pub fn default_branch(dir: str) -> str needs { std.sys.Process } {
     let named = after_last(said(dir, ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]), "refs/remotes/origin/")

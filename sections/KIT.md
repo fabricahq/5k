@@ -46,7 +46,7 @@ It is a plain script: no imports, no network, no storage. Anything it needs is i
 | `kit.count(added, removed)`, `kit.file(path)` | Lines changed; a file's name, then its folder |
 | `kit.media(name, about)` | A screenshot or recording the agent added |
 | `kit.link(section, label)` | Opens another section of the review |
-| `kit.ask(text)` | Opens Ask the thread with this text in it, for the person to read, change and send to the thread that built the change |
+| `kit.ask(text)` | Opens Ask the thread with this text in it, for the person to read, change and send to the thread that built the change. Where there is no thread, it copies the text. Start the button's label with `kit.verb`, which says which |
 | `kit.keys({ ArrowRight: fn })` | Keys, while the section has focus |
 | `kit.files` | Every changed file: `path`, `was`, `added`, `removed`, `status` (new, changed, removed, moved), `kind` (code, test, docs, generated) |
 | `kit.review` | `title`, `repo`, `branch`, `base`, `url`, `pull` |

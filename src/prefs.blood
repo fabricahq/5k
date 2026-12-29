@@ -1,0 +1,100 @@
+/// What a person chose on this Mac. A repository's own settings are in its `settings.yaml`, for everybody who works on
+/// it; what is chosen here goes on top of them, for this person only, in every checkout of that repository.
+namespace fivek
+
+@derive(Eq, Show, std.Json)
+pub struct Prefs {
+    /// Offer to ask the thread that built a change, where T3 Code is installed.
+    pub thread: bool = true
+    /// Which Claude model writes drafts. Empty leaves it to the `claude` command.
+    pub model: str = ""
+    /// Reviewers for Another way that shouldn't be asked, by key.
+    pub without: Vec<str> = []
+    /// Bring in what others changed before each review.
+    pub pull: bool = true
+    /// Send what is kept to the others at once.
+    pub push: bool = false
+}
+
+@derive(Eq, Show, std.Json)
+pub struct RepoPrefs { pub off: Vec<str> = [], pub on: Vec<str> = [], pub base: str = "", pub notes: str = "" }
+
+pub const MODELS: [(str, str); 6] = [("", "Claude's own choice"), ("claude-opus-5-6", "Opus 5.6"), ("claude-sonnet-5-6", "Sonnet 5.6"), ("claude-fable-5-2", "Fable 5.2"), ("claude-opus-5-5", "Opus 5.5"), ("claude-haiku-5-5", "Haiku 5.5")]
+
+/// The skeptic's reviewers: key, name, command, logo and company. The keys are the ones in tools/skeptic.py.
+pub const REVIEWERS: [(str, str, str, str, str); 3] = [("carbon", "Gemini 4 Carbon", "agy", "google", "Google"), ("astra", "GPT-6.3 Astra", "codex", "openai", "OpenAI"), ("fable", "Fable 5.2", "claude", "claude", "Anthropic")]
+
+pub fn Place.prefs(p: Place) -> Prefs needs { std.sys.Fs } { std.json.decode<Prefs>(read("${p.home}/settings.json")) ?? Prefs {} }
+
+fn repo_file(p: Place, repo: str) -> str { "${p.home}/repos/${slug(repo)}.json" }
+
+pub fn Place.repo_prefs(p: Place, repo: str) -> RepoPrefs needs { std.sys.Fs } { if repo.is_empty() { RepoPrefs {} } else { std.json.decode<RepoPrefs>(read(repo_file(p, repo))) ?? RepoPrefs {} } }
+
+/// A repository's settings with this person's on top.
+pub fn Place.settings(p: Place, dir: str, repo: str) -> Settings needs { std.sys.Fs } {
+    let s = if dir.is_empty() { Settings {} } else { read_settings(dir) }
+    let mine = p.repo_prefs(repo)
+    s.off = [x.clone() for x in s.off if !mine.on.contains(x)]
+    for x in mine.off { if !s.off.contains(x) { s.off.push(x.clone()) } }
+    if !mine.base.is_empty() { s.base = mine.base.clone() }
+    if !mine.notes.is_empty() { s.notes = if s.notes.is_empty() { mine.notes.clone() } else { "${s.notes}\n${mine.notes}" } }
+    s
+}
+
+/// Sets one thing. Everything that can be set is named here, so a request can't write anything else.
+pub fn Place.choose(p: Place, set: str, to: str) needs { std.sys.Fs } fails { Trouble } {
+    let x = p.prefs()
+    match set {
+        "thread" => x.thread = to == "on"
+        "pull" => x.pull = to == "on"
+        "push" => x.push = to == "on"
+        "model" => { let known = false; for m in MODELS { if m.0 == to { known = true } }; if !known { fail Trouble { message: "There is no such model." } }; x.model = to.clone() }
+        _ => {
+            let key = after(set, "reviewer.")
+            let known = false
+            for r in REVIEWERS { if r.0 == key { known = true } }
+            if !known { fail Trouble { message: "There is no such setting." } }
+            x.without = [w.clone() for w in x.without if w != key]
+            if to != "on" { x.without.push(key) }
+        }
+    }
+    save("${p.home}/settings.json", std.json.encode(x))?
+}
+
+pub fn Place.choose_for(p: Place, dir: str, repo: str, set: str, to: str) needs { std.sys.Fs } fails { Trouble } {
+    let x = p.repo_prefs(repo)
+    match set {
+        "base" => { if !to.trim().is_empty() && !is_ref(to.trim()) { fail Trouble { message: "\"$to\" can't be a branch." } }; x.base = to.trim() }
+        "notes" => x.notes = clip(to.trim(), 4_000)
+        _ => {
+            let id = after(set, "section.")
+            if !is_name(id) || id == set { fail Trouble { message: "There is no such setting." } }
+            let theirs = read_settings(dir).off.contains(id)
+            x.off = [s.clone() for s in x.off if s != id]
+            x.on = [s.clone() for s in x.on if s != id]
+            // Only what differs from the repository's own settings is kept.
+            if to == "on" && theirs { x.on.push(id) } else if to != "on" && !theirs { x.off.push(id) }
+        }
+    }
+    save(repo_file(p, repo), std.json.encode(x))?
+}
+
+/// Brings in the newest sections before a review. Work in progress in the checkout is never touched: when Git can't
+/// simply move forward, it stays where it is.
+pub fn Place.refresh(p: Place) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    if !p.prefs().pull { return }
+    let at = "${p.home}/pulled"
+    if now() - (std.num.parse_i64(read(at).trim()) ?? 0) < 300 { return }
+    save(at, "${now()}") ?? ()
+    if !git_in(p.library, ["rev-parse", "--abbrev-ref", "@{upstream}"]).run().ok { return }
+    if git_in(p.library, ["fetch", "--quiet"]).within(1).run().ok { let _ = git_in(p.library, ["merge", "--quiet", "--ff-only", "@{upstream}"]).run() }
+}
+
+/// Sends what was kept to everybody else. Says what went wrong rather than losing it.
+pub fn Place.share(p: Place) -> str needs { std.sys.Fs, std.sys.Process } {
+    if !p.prefs().push { return "" }
+    let r = git_in(p.library, ["push", "--quiet"]).within(2).run()
+    if r.ok { " It is shared too." } else { " It couldn't be shared: ${clip(r.said(), 200)}" }
+}
+
+pub fn found(command: str) -> bool needs { std.sys.Process } { cmd(["/bin/sh", "-c", "command -v \"$$1\"", "5k", command.clone()]).within(1).run().ok }

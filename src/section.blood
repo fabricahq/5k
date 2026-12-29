@@ -115,14 +115,23 @@ pub fn Place.library_spare(p: Place) -> Vec<Section> needs { std.sys.Fs } {
 }
 
 /// The sections in use for a repository, in order. An empty `repo_dir` gives the official ones.
-pub fn Place.sections(p: Place, repo_dir: str) -> Vec<Section> needs { std.sys.Fs } {
-    let set = if repo_dir.is_empty() { Settings {} } else { read_settings(repo_dir) }
+pub fn Place.sections(p: Place, repo_dir: str, repo: str) -> Vec<Section> needs { std.sys.Fs } {
+    let set = p.settings(repo_dir, repo)
     let mine = if repo_dir.is_empty() { "/nowhere" } else { "${own_dir(repo_dir)}/sections" }
     let ids: Vec<str> = [x.clone() for x in set.order if is_name(x)]
     for id in library_order(p.library) { if !ids.contains(id) { ids.push(id.clone()) } }
     for id in folders(mine) { if !ids.contains(id) { ids.push(id.clone()) } }
     let out: Vec<Section> = []
     for id in ids { if !set.off.contains(id) { if p.section_from(id, "$mine/$id", "${p.library}/$id") is .Some(s) { out.push(s.clone()) } } }
+    out
+}
+
+/// Every section a repository could have, the ones turned off too.
+pub fn Place.all_sections(p: Place, repo_dir: str) -> Vec<Section> needs { std.sys.Fs } {
+    let ids = library_order(p.library)
+    for id in folders("${own_dir(repo_dir)}/sections") { if !ids.contains(id) { ids.push(id.clone()) } }
+    let out: Vec<Section> = []
+    for id in ids { if p.section(repo_dir, id) is .Some(s) { out.push(s.clone()) } }
     out
 }
 

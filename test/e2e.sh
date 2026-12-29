@@ -168,6 +168,17 @@ is "goes in that repository" "$(tail -1 .fabrica/5k-pr-review/sections/gist/view
 is "leaves the library alone" "$(git -C "$T/lib" rev-parse HEAD)" "$libhead"; is "and doesn't commit there" "$(git rev-parse HEAD)" "$shophead"
 has "the page says whose it is" "$(curl -s $url/r/$R/gist)" "Only shop"
 
+# The rules come from the project's sources, the newest first, with its own in their place.
+rules() { mkdir -p "$(dirname "$1")"; printf -- '---\ntitle: "%s"\nwhenToRead: "%s"\n---\nText\n' "$2" "$3" >"$1"; }
+git init -q "$T/rulebook"; rules "$T/rulebook/rules/practices/code-design/one-home.md" "One home" Always; rules "$T/rulebook/rules/practices/code-design/ours.md" "Theirs" Always; rules "$T/rulebook/rules/practices/writing/voice.md" Voice Never; rules "$T/rulebook/rules/techs/go/errors.md" "Go errors" Go
+git -C "$T/rulebook" add -A; git -C "$T/rulebook" commit -qm Rules; git config --global "url.file://$T/rulebook.insteadOf" https://rules.example/book.git
+mkdir -p .trailguide; printf 'sources:\n  house:\n    repository: https://rules.example/book.git\n    ref: release/1\n  sly:\n    repository: "ext::sh -c id"\nrules:\n  include:\n    - house:practices/code-design/*\n    - house:techs/go/*\n' >.trailguide/config.yaml
+rules .trailguide/rules/practices/code-design/ours.md "Ours" Always
+out=$(k rules $R); has "a rule from the library" "$out" "One home. Applies: Always"; has "the project's own wins" "$out" "Ours"; hasnt "over the library's" "$out" "Theirs"
+hasnt "a group it doesn't take in is left out" "$out" Voice; hasnt "and so is technology" "$out" "Go errors"
+rules "$T/rulebook/rules/practices/code-design/newest.md" "Brand new" Always; git -C "$T/rulebook" add -A; git -C "$T/rulebook" commit -qm More; rm -f "$T"/home/rules/*.at
+has "a rule counts once it is merged" "$(k rules $R)" "Brand new"
+
 # Asking the thread that built it
 heard() { for _ in $(seq 60); do [ "$(jq '[.[]|select(.state=="waiting")]|length' "$T/home/reviews/$R/talk.json" 2>/dev/null)" = 0 ] && [ "$(jq length "$T/home/reviews/$R/talk.json")" = "$1" ] && return; sleep 0.1; done; }
 has "threads can be listed, without their helpers" "$(curl -s $url/api/threads/$R | jq -c '[.[].threadId]')" '["t-other","t-build"]'
@@ -188,6 +199,33 @@ has "its own section is asked for" "$out" "House rules"; has "its notes are pass
 is "it comes first" "$(head -1 <<<"$list" | cut -d' ' -f1)" house; hasnt "what it turned off is off" "$list" "proof"
 echo '{"blocks":[{"kind":"text","text":"Yes"}]}' >"$T/house.json"; k put $R house "$T/house.json" >/dev/null
 has "a section without a view still shows" "$(curl -s $url/view/$R/house)" "kit.blocks"
+
+# Settings
+set_to() { post /api/settings "{\"set\":\"$1\",\"to\":\"$2\",\"repo\":\"${3:-}\"}" | jq .ok; }
+has "T3 Code is noticed" "$(curl -s $url/settings/thread)" "Connected"
+has "asking the thread is offered" "$(curl -s $url/r/$R/gist)" 'id="open-thread"'
+is "it can be turned off" "$(set_to thread off)" true; hasnt "and is gone" "$(curl -s $url/r/$R/gist)" 'id="open-thread"'
+has "sections are told" "$(curl -s $url/frame/$R/gist)" '"thread":false'; set_to thread on >/dev/null
+is "a setting that isn't there is refused" "$(set_to home /tmp)" false; is "and a model that isn't" "$(set_to model gpt)" false
+set_to model claude-opus-5-6 >/dev/null; post /api/ask/$R '{"section":"choices","text":"With a model"}' >/dev/null; d=$(latest choices); settle "$d" >/dev/null; has "the chosen model writes drafts" "$(tail -1 "$FAKE_LOG")" "--model claude-opus-5-6"; post "/api/draft/$(basename "$d")/discard" >/dev/null
+for p in "" /thread /sections /reviewers /repo.shop; do is "Settings$p opens" "$(curl -s -o /dev/null -w '%{http_code}' $url/settings$p)" 200; done
+is "and nothing else does" "$(curl -s -o /dev/null -w '%{http_code}' $url/settings/repo.nowhere)" 404
+committed=$(cat .fabrica/5k-pr-review/settings.yaml)
+set_to section.choices off shop >/dev/null; set_to section.proof on shop >/dev/null; set_to notes "Look at money first." shop >/dev/null
+out=$(k start --repo "$T/shop"); parts=$(jq -c '[.parts[].id]' "$T/home/reviews/$R/review.json"); list=$(k sections --repo "$T/shop" | grep -v '^ ')
+hasnt "a section turned off here is off" "$list" choices; has "one the repository turned off can be on" "$list" proof
+has "notes from both are passed on" "$out" "Say resident."; has "mine too" "$out" "Look at money first."
+is "the repository's file isn't touched" "$(cat .fabrica/5k-pr-review/settings.yaml)" "$committed"
+has "they can be copied for everybody" "$(curl -s $url/settings/repo.shop)" "off: [screens, choices]"
+is "a branch can't be an option for Git" "$(set_to base --help shop)" false
+set_to section.choices on shop >/dev/null; is "back to how it was leaves nothing behind" "$(jq -c .off "$T/home/repos/shop.json")" '[]'
+
+# Keeping up with others, and sharing.
+git clone -q --bare "$T/lib" "$T/origin.git"; git -C "$T/lib" remote add origin "$T/origin.git"; git -C "$T/lib" fetch -q; git -C "$T/lib" branch -q -u origin/main
+git clone -q "$T/origin.git" "$T/other"; echo "// theirs" >>"$T/other/sections/gist/view.js"; git -C "$T/other" commit -qam Theirs; git -C "$T/other" push -q
+rm -f "$T/home/pulled"; k start --repo "$T/shop" >/dev/null; has "a review brings in what others changed" "$(tail -1 "$T/lib/sections/gist/view.js")" theirs
+sleep 1; post /api/ask/$R '{"section":"interfaces","text":"Mine"}' >/dev/null; d=$(latest interfaces); settle "$d" >/dev/null; set_to push on >/dev/null
+has "what is kept is shared" "$(post "/api/draft/$(basename "$d")/keep")" "It is shared too"; is "with everybody" "$(git -C "$T/origin.git" log -1 --format=%H main)" "$(git -C "$T/lib" rev-parse HEAD)"; set_to push off >/dev/null
 
 # Arranging
 post /api/section/loose-ends/off >/dev/null; hasnt "a section can be turned off" "$(cat "$T/lib/sections/order")" loose-ends

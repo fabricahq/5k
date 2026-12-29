@@ -1,6 +1,6 @@
 ---
 title: Another way
-icon: split
+icon: signpost
 asks: If someone started fresh, would they build it like this?
 ---
 Whoever built a change knows its history, and stops seeing what it rests on. So this section comes from three models of different families, each in a session of its own, who know only the problem and the code. Each sketches its own approach before it reads the change, and none sees another's answer.

@@ -1,0 +1,99 @@
+/// The rules a change is held to. They are the ones agents build by: the rules of the libraries a project takes in with
+/// Trail Guide, or Fabrica's public library where it takes in none. Building uses the release a project is on; a review
+/// reads the newest, so a rule counts from the day it is merged.
+namespace fivek
+
+const LIBRARY: str = "https://github.com/fabricahq/public-library.git"
+
+struct Source { name: str, repository: str }
+
+pub struct Rule { pub id: str, pub title: str, pub when: str, pub file: str, pub note: str }
+
+fn scalar(doc: yaml.Doc, map: yaml.NodeId, key: str) -> str { let id = doc.get(map, key) ?? return ""; (doc.as_str(id) ?? "").trim() }
+
+/// Where the project's rules come from, and which of them it takes, as `source:group/*` patterns.
+fn sources_of(dir: str) -> (Vec<Source>, Vec<str>) needs { std.sys.Fs } {
+    let none: (Vec<Source>, Vec<str>) = ([Source { name: "fabrica", repository: LIBRARY.clone() }], ["fabrica:*"])
+    let text = read("$dir/.trailguide/config.yaml")
+    if text.is_empty() { return none }
+    let doc = yaml.Doc.parse(text) catch { _ => return none }
+    let root = doc.doc_root(0) ?? return none
+    let list: Vec<Source> = []
+    let map = doc.get(root, "sources") ?? return none
+    // The names are read from the text, since a map's keys aren't values: each is the only thing on its line.
+    let inside = false
+    for l in text.lines() {
+        if l == "sources:" { inside = true; continue }
+        if inside && !l.is_empty() && !l.starts_with(" ") && !l.starts_with("#") { break }
+        if inside && l.starts_with("  ") && !l.starts_with("   ") && l.trim().ends_with(":") {
+            let name = std.text.strip_suffix(l.trim(), ":") ?? ""
+            let at = doc.get(map, name) ?? continue
+            let from = scalar(doc, at, "repository")
+            // Only addresses that can't make Git run something else.
+            if is_name(name) && (from.starts_with("https://") || from.starts_with("git@")) { list.push(Source { name, repository: from }) }
+        }
+    }
+    let rules = doc.get(root, "rules") ?? return (list, [])
+    let include = doc.get(rules, "include") ?? return (list, [])
+    let wanted: Vec<str> = []
+    for i in 0..doc.child_count(include) { if doc.at(include, i) is .Some(x) { wanted.push((doc.as_str(x) ?? "").trim()) } }
+    (list, wanted)
+}
+
+/// The newest state of a source, fetched at most every five minutes. Without a network, the last one is used.
+fn newest(p: Place, s: Source) -> str needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let dir = "${p.home}/rules/${clip_to(sha256(s.repository), 12)}"
+    let seen = std.num.parse_i64(read("$dir.at").trim()) ?? 0
+    if now() - seen < 300 && exists("$dir/rules") { return dir }
+    if exists("$dir/.git") {
+        if git_in(dir, ["fetch", "--quiet", "--depth", "1", "origin", "HEAD"]).within(2).run().ok { let _ = git_in(dir, ["reset", "--quiet", "--hard", "FETCH_HEAD"]).run() }
+    } else {
+        std.sys.Fs.make_dir_all("${p.home}/rules") ?? ()
+        let _ = cmd(["git", "clone", "--quiet", "--depth", "1", "--", s.repository.clone(), dir.clone()]).within(3).run()
+    }
+    save("$dir.at", "${now()}") ?? ()
+    dir
+}
+
+fn wanted(id: str, source: str, patterns: [str]) -> bool {
+    for x in patterns {
+        if !x.starts_with("$source:") { continue }
+        let want = after(x, "$source:")
+        if want == "*" || want == id || (want.ends_with("*") && id.starts_with(std.text.strip_suffix(want, "*") ?? want)) { return true }
+    }
+    false
+}
+
+fn rule_at(id: str, file: str, note: str) -> Option<Rule> needs { std.sys.Fs } {
+    let (head, _) = front(read(file))
+    let doc = yaml.Doc.parse(head) catch { _ => return .None }
+    let root = doc.doc_root(0) ?? return .None
+    let title = scalar(doc, root, "title")
+    if title.is_empty() { .None } else { .Some(Rule { id: id.clone(), title, when: scalar(doc, root, "whenToRead"), file: file.clone(), note: note.clone() }) }
+}
+
+/// Rules about practices, such as how code is designed. The ones about a technology are for a code review.
+pub fn Place.rules(p: Place, dir: str) -> Vec<Rule> needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let out: Vec<Rule> = []
+    let (sources, patterns) = sources_of(dir)
+    let own = "$dir/.trailguide/rules"
+    let known = exists("$dir/.trailguide/generated")
+    for s in sources {
+        let at = "${newest(p, s)}/rules"
+        for path in walk(at) {
+            if !path.starts_with("practices/") || !path.ends_with(".md") { continue }
+            let id = std.text.strip_suffix(path, ".md") ?? path
+            if !wanted(id, s.name, patterns) || exists("$own/$path") { continue }
+            // The agent that built this may never have seen a rule its project's release doesn't have.
+            let group = std.path.parent(id) ?? ""
+            let fresh = known && !read("$dir/.trailguide/generated/groups/$group.md").contains("${s.name}:$id")
+            if rule_at(id, "$at/$path", if fresh { "newer than the release this project builds by" } else { "" }) is .Some(r) { out.push(r) }
+        }
+    }
+    for path in walk(own) {
+        if !path.starts_with("practices/") || !path.ends_with(".md") { continue }
+        if rule_at(std.text.strip_suffix(path, ".md") ?? path, "$own/$path", "this project's own") is .Some(r) { out.push(r) }
+    }
+    out.sort_by { (a: Rule, b: Rule) -> Ordering => std.Ord.cmp(a.id, b.id) }
+    out
+}

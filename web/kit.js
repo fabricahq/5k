@@ -295,7 +295,8 @@
   addEventListener("keydown", (e) => { if (e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return; const f = keys[e.key]; if (f) { e.preventDefault(); f(); } });
   addEventListener("error", (e) => trouble(e.error ?? e.message));
 
-  const kit = { html, words, code, diff, value, fields, tally, map, mark, count, file, tabs, choice, state, media, go, link, blocks, keys: (k) => { keys = { ...keys, ...k }; }, copy: (text) => parent.postMessage({ copy: text }, "*"), ask: (text) => parent.postMessage({ thread: text }, "*"), files: around.files, review: around };
+  const verb = around.thread ? "Ask the thread" : "Copy a message asking an agent";
+  const kit = { verb, html, words, code, diff, value, fields, tally, map, mark, count, file, tabs, choice, state, media, go, link, blocks, keys: (k) => { keys = { ...keys, ...k }; }, copy: (text) => parent.postMessage({ copy: text }, "*"), ask: (text) => parent.postMessage({ thread: text }, "*"), files: around.files, review: around };
   // After the whole file has run, so a view can keep its styles and helpers below it.
   window.view = (fn) => { draw = fn; queueMicrotask(render); };
 })();

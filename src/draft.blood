@@ -62,7 +62,7 @@ pub fn Place.ask_for(p: Place, r: Review, section: str, scope: str, text: str, m
         d = x
     } else {
         for x in p.drafts(r.id) { if x.section == section && !section.is_empty() { fail Trouble { message: "This section already has a draft. Keep or discard it first." } } }
-        d = Draft { id: "${now()}-${if section.is_empty() { "new" } else { section.clone() }}", review: r.id.clone(), section: section.clone(), scope: if scope == "repo" { "repo" } else { "library" }, model: model.clone(), started: now() }
+        d = Draft { id: "${now()}-${if section.is_empty() { "new" } else { section.clone() }}", review: r.id.clone(), section: section.clone(), scope: if scope == "repo" { "repo" } else { "library" }, model: if model.is_empty() { p.prefs().model.clone() } else { model.clone() }, started: now() }
         let work = "${p.draft_dir(d.id)}/work"
         if !section.is_empty() {
             let .Some(s) = p.section(r.dir, section) else { fail Trouble { message: "There is no such section." } }
@@ -74,7 +74,7 @@ pub fn Place.ask_for(p: Place, r: Review, section: str, scope: str, text: str, m
             let data = read("${p.review_dir(r.id)}/parts/$section.json")
             if !data.is_empty() { save("$work/data.json", data)? }
         } else { std.sys.Fs.make_dir_all("$work/section") ?? () }
-        for s in p.sections(r.dir) { if s.id != section { copy_files("${p.library}/${s.id}", "$work/others/${s.id}")? } }
+        for s in p.sections(r.dir, r.repo) { if s.id != section { copy_files("${p.library}/${s.id}", "$work/others/${s.id}")? } }
     }
     // Fresh each time, since a draft can stay open while the kit moves on.
     save("${p.draft_dir(d.id)}/work/KIT.md", read("${p.library}/KIT.md"))?
@@ -249,7 +249,7 @@ pub fn Place.accept(p: Place, id: str) -> str needs { std.sys.Fs, std.sys.Proces
     } else {
         if d.section.is_empty() { save("${p.library}/order", "${read("${p.library}/order").trim()}\n$section\n")? }
         p.commit(["$section", "order"], "${s.title}: ${clip(before(ask, "\n"), 90)}")?
-        "Kept. Every review from now on uses it."
+        "Kept. Every review from now on uses it.${p.share()}"
     }
     // The review being read gets the new data, and counts as written with the new steps.
     if exists("$work/data.json") {

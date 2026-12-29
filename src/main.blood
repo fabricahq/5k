@@ -11,6 +11,7 @@ For the agent that writes a review:
   put    REVIEW SECTION FILE       checks a section's JSON against the code and shows it (- reads standard input)
   skip   REVIEW SECTION REASON     says why a section has nothing to show
   media  REVIEW FILE...            adds screenshots or recordings, for a section to name
+  rules  REVIEW                    the rules the change is held to, the newest of each
   skeptic REVIEW                   has three other models look for a simpler approach (up to 20 minutes)
   done   REVIEW                    says that the review is finished
 
@@ -81,7 +82,15 @@ pub fn main() -> u8 {
                 }
                 "sections" => {
                     let dir = a.get("repo", "")
-                    for s in a.place(me)?.sections(dir) { out("${s.id}  ${s.folder}${if s.local { "  (this repository's own)" } else { "" }}\n    ${s.asks}") }
+                    for s in a.place(me)?.sections(dir, if dir.is_empty() { "" } else { repo_of(dir) }) { out("${s.id}  ${s.folder}${if s.local { "  (this repository's own)" } else { "" }}\n    ${s.asks}") }
+                    0
+                }
+                "rules" => {
+                    let place = a.place(me)?
+                    let r = known(place, a.word(1, "review")?)?
+                    let list = place.rules(r.dir)
+                    if list.len() == 0 { fail Trouble { message: "No rules could be read. Is there a network, and can Git reach the library?" } }
+                    for x in list { out("- ${x.id}${if x.note.is_empty() { "" } else { " (${x.note})" }}\n  ${x.title}. Applies: ${x.when}\n  ${x.file}") }
                     0
                 }
                 "skeptic" => { skeptic(a.place(me)?, a.word(1, "review")?, me)?; 0 }
@@ -95,8 +104,10 @@ pub fn main() -> u8 {
 }
 
 fn start(p: Place, a: Args, me: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { Trouble } {
+    p.refresh()
     let pull = std.num.parse_u64(a.get("pr", "0")) ?? 0
-    let r = find_change(Ask { dir: a.get("repo", "."), base: a.get("base", ""), pull, title: a.get("title", ""), agent: a.get("agent", "") }, "${p.home}/scratch")?
+    let mine = p.repo_prefs(repo_of(a.get("repo", ".")))
+    let r = find_change(Ask { dir: a.get("repo", "."), base: a.get("base", ""), pull, title: a.get("title", ""), agent: a.get("agent", ""), mine }, "${p.home}/scratch")?
     let files = changed(r.git, r.base, r.head)
     if files.len() == 0 { fail Trouble { message: "Nothing differs from ${r.base_name}, so there is nothing to review." } }
     std.sys.Fs.make_dir_all("${p.review_dir(r.id)}/parts") catch { std.sys.IoError { path, .. } => fail Trouble { message: "Could not write $path." } }
@@ -126,7 +137,7 @@ fn start(p: Place, a: Args, me: str) needs { std.sys.Env, std.sys.Fs, std.sys.Pr
     let paths = [f.path.clone() for f in files]
     let todo: Vec<str> = []
     let left_out: Vec<str> = []
-    for s in p.sections(r.dir) {
+    for s in p.sections(r.dir, r.repo) {
         let was = if old is .Some(o) { o.part(s.id) } else { Part { id: s.id.clone(), state: "none" } }
         let has_data = exists("${p.review_dir(r.id)}/parts/${s.id}.json")
         let part = Part { id: s.id.clone(), head: was.head.clone(), recipe: was.recipe.clone(), at: was.at }
@@ -144,7 +155,7 @@ fn start(p: Place, a: Args, me: str) needs { std.sys.Env, std.sys.Fs, std.sys.Pr
     }
     if todo.len() == 0 { r.state = "done" }
     p.keep(r)?
-    let set = read_settings(r.dir)
+    let set = p.settings(r.dir, r.repo)
     let sum: u64 = 0
     let gone: u64 = 0
     for f in files { sum += f.added; gone += f.removed }
@@ -242,7 +253,10 @@ fn skeptic(p: Place, id: str, me: str) needs { std.sys.Fs, std.sys.Process, std.
     let words = if r.pull > 0 { cmd(["gh", "pr", "view", "${r.pull}", "--json", "title,body", "-q", ".title + \"\\n\\n\" + .body"]).in_dir(r.dir).within(1).run().out } else { r.title.clone() }
     let log = at_git(r.git, ["log", "--format=- %s%n%b", "${r.base}..${r.head}"]).run().out
     save("$dir/brief.md", "$words\n\nCommits:\n$log")?
-    let ran = cmd(["python3", tool, "--tree", p.code(r, r.head)?, "--diff", "$dir/change.diff", "--brief", "$dir/brief.md", "--out", "$dir/out"]).within(45).run()
+    let who: Vec<str> = []
+    for x in REVIEWERS { if !p.prefs().without.contains(x.0) { who.push(x.0.clone()) } }
+    if who.len() == 0 { fail Trouble { message: "Every reviewer is turned off in Settings. Skip the section, and say so." } }
+    let ran = cmd(["python3", tool, "--only", std.text.join(who, ","), "--tree", p.code(r, r.head)?, "--diff", "$dir/change.diff", "--brief", "$dir/brief.md", "--out", "$dir/out"]).within(45).run()
     if !exists("$dir/out/summary.json") { fail Trouble { message: ran.said() } }
     out("$dir/out/summary.json")
 }

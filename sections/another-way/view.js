@@ -11,7 +11,7 @@ view((data, kit) => {
       <p>${words(i.problem)} <strong>${words(i.instead)}</strong></p>
       ${i.before && i.after && html`<div class="pair"><div><h4>Today</h4>${rows(i.before, i.after)}</div><div><h4>Instead</h4>${rows(i.after, i.before)}</div></div>`}
       <dl>${i.removes?.length > 0 && html`<dt>Goes away</dt><dd>${i.removes.map((x, k) => html`${k > 0 && "; "}${words(x)}`)}</dd>`}${i.cost && html`<dt>Costs</dt><dd>${words(i.cost)}</dd>`}</dl>
-      <footer><button type="button" class="k-link" data-focus=${`ask-${n}`} onclick=${() => ask(i)}>Ask the thread about this</button><span class="soft small">${i.do === "now" ? "Clearly better, and cheap to take now" : "Simpler, at a cost worth weighing"}</span></footer></article>`)}</div></section>`}
+      <footer><button type="button" class="k-link" data-focus=${`ask-${n}`} onclick=${() => ask(i)}>${kit.verb} about this</button><span class="soft small">${i.do === "now" ? "Clearly better, and cheap to take now" : "Simpler, at a cost worth weighing"}</span></footer></article>`)}</div></section>`}
     ${data.holds?.length > 0 && html`<section><h2>As simple as it can be</h2><div class="card">${data.holds.map((h) => html`<div class="k-row hold"><div><strong>${words(h.title)}</strong><p class="soft">${words(h.why)}</p></div>${agree(h.by)}</div>`)}</div></section>`}
     ${who.length > 0 && html`<section><h2>What each would have built</h2><div class="card">${who.map((r) => html`<div class="k-row who"><strong>${r.name}</strong><span class=${r.ran ? "" : "soft"}>${words(r.ran ? r.sketch ?? "" : `Didn't run. ${r.why ?? ""}`)}</span></div>`)}</div></section>`}
     </div>`;

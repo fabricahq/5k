@@ -50,7 +50,9 @@ addEventListener("message", async (e) => {
   } else if (m.open && /^[\w.-]+$/.test(m.open) && review) location.href = `/r/${review}/${m.open}`;
   else if (typeof m.copy === "string") copy(m.copy);
   // A section can suggest what to ask. Only the person can send it.
-  else if (typeof m.thread === "string" && $("#thread-text")) { panel(true, "thread"); $("#thread-text").value = m.thread.slice(0, 8000); }
+  // Without a thread to ask, the message is copied, to be pasted wherever the agent is.
+  else if (typeof m.thread === "string" && !$("#thread-text")) copy(m.thread);
+  else if (typeof m.thread === "string") { panel(true, "thread"); $("#thread-text").value = m.thread.slice(0, 8000); }
   // A view that fails says so itself. The request to mend it is one click away.
   else if (typeof m.trouble === "string" && $("#ask-text") && !$("#ask-text").value) $("#ask-text").value = `The section doesn't draw: ${m.trouble.slice(0, 300)}. Fix it.`;
 });
@@ -154,6 +156,16 @@ async function send(form) {
   } catch (err) { toast(err.message); button.disabled = false; }
 }
 
+// Settings. Each choice is saved as it is made.
+async function choose(el, to) {
+  try { await post("/api/settings", { set: el.dataset.set, to, repo: $("#repo")?.dataset.repo ?? "" }); await refresh(); } catch (err) { toast(err.message); await refresh(); }
+}
+document.addEventListener("change", (e) => { if (e.target.matches("[data-set]:not(button)")) choose(e.target, e.target.value); });
+if ($(".side.set")) {
+  // The way back leads to where Settings was opened from.
+  try { const from = sessionStorage.getItem("from"); if (from) $("#back").href = from; } catch { /* a private window */ }
+} else { try { sessionStorage.setItem("from", location.pathname); } catch { /* a private window */ } }
+
 document.addEventListener("submit", (e) => { if (e.target.id === "ask") { e.preventDefault(); send(e.target); } if (e.target.id === "thread-form") { e.preventDefault(); tell(e.target); } });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && /^(ask|thread)-text$/.test(e.target.id)) { e.preventDefault(); e.target.form.requestSubmit(); }
@@ -162,7 +174,8 @@ document.addEventListener("keydown", (e) => {
 document.addEventListener("click", async (e) => {
   const b = e.target.closest("button");
   if (!b) return;
-  if (b.id === "open-change") panel($("#change").hidden);
+  if (b.classList.contains("switch")) choose(b, b.getAttribute("aria-checked") === "true" ? "off" : "on");
+  else if (b.id === "open-change") panel($("#change").hidden);
   else if (b.id === "open-thread") panel($("#thread").hidden, "thread");
   else if (b.id === "close-thread") panel(false);
   else if (b.id === "thread-copy") copy($("#thread-text").value);
