@@ -90,7 +90,7 @@ pub fn main() -> u8 {
     }
 }
 
-fn start(p: Place, a: Args, me: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { Trouble } {
+fn start(p: Place, a: Args, me: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { Trouble } {
     let pull = std.num.parse_u64(a.get("pr", "0")) ?? 0
     let r = find_change(Ask { dir: a.get("repo", "."), base: a.get("base", ""), pull, title: a.get("title", ""), agent: a.get("agent", "") }, "${p.home}/scratch")?
     let files = changed(r.git, r.base, r.head)
@@ -114,6 +114,7 @@ fn start(p: Place, a: Args, me: str) needs { std.sys.Fs, std.sys.Process, std.sy
     }
     let paths = [f.path.clone() for f in files]
     let todo: Vec<str> = []
+    let left_out: Vec<str> = []
     for s in p.sections(r.dir) {
         let was = if old is .Some(o) { o.part(s.id) } else { Part { id: s.id.clone(), state: "none" } }
         let has_data = exists("${p.review_dir(r.id)}/parts/${s.id}.json")
@@ -121,6 +122,7 @@ fn start(p: Place, a: Args, me: str) needs { std.sys.Fs, std.sys.Process, std.sy
         if !s.applies(paths) {
             part.state = "skipped"
             part.note = "No changed file matches ${listed(s.when)}."
+            left_out.push("- `${s.id}`: no changed file matches ${listed(s.when)}")
         } else if has_data && was.head == r.head && was.recipe == s.recipe_mark() {
             part.state = "ready"
         } else {
@@ -145,7 +147,10 @@ fn start(p: Place, a: Args, me: str) needs { std.sys.Fs, std.sys.Process, std.sy
     if todo.len() == 0 { out("\nEvery section is up to date. There is nothing to write."); return }
     out("\n## Sections to write\n")
     for t in todo { out(t) }
-    out("\nFor each one: `$me begin ${r.id} SECTION`, follow its steps, then `$me put ${r.id} SECTION FILE`.\nPoint at code only by `file`, `from` and `to`, as it is at the head (add \"side\": \"base\" for code that is gone). `put` looks up every pointer and refuses one that isn't there.\nWhen a section has nothing worth showing, `$me skip ${r.id} SECTION \"why\"`. At the end, `$me done ${r.id}`.")
+    if left_out.len() > 0 { out("\n## Left out, because they don't apply\n\n${std.text.join(left_out, "\n")}") }
+    // The way the agent called this is the way it should go on.
+    let run = std.sys.Env.var("FIVEK_RUN") ?? me.clone()
+    out("\nFor each one: `$run begin ${r.id} SECTION`, follow its steps, then `$run put ${r.id} SECTION FILE`.\nPoint at code only by `file`, `from` and `to`, as it is at the head (add \"side\": \"base\" for code that is gone). `put` looks up every pointer and refuses one that isn't there, or that takes in more than 80 lines. Other limits in the steps are yours to keep.\nThe examples are made up, so they carry their code in `text`. Never do that here: the page reads it from Git.\nWhen a section has nothing worth showing, `$run skip ${r.id} SECTION \"why\"`. At the end, `$run done ${r.id}`.")
 }
 
 fn known(p: Place, id: str) -> Review needs { std.sys.Fs } fails { Trouble } {

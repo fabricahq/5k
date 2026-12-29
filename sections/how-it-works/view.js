@@ -130,6 +130,7 @@ const css = `
 .stop b, .no { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--card); border: 1.5px solid color-mix(in srgb, var(--soft) 60%, transparent); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .stop.new b, .no.new { border-color: var(--new); background: var(--new-wash); color: var(--new); }
 .stop.changed b, .no.changed { border-color: var(--changed); background: var(--changed-wash); color: var(--changed); }
+.stop.removed b, .no.removed { border-color: var(--gone); border-style: dashed; background: var(--gone-wash); color: var(--gone); }
 .stop span { font-size: 11.5px; line-height: 1.2; color: var(--soft); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: var(--card); padding: 0 3px; }
 .stop:hover span { color: var(--ink); }
 .stop[aria-current] b { background: var(--ink); border-color: var(--ink); color: var(--paper); }

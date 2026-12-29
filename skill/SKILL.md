@@ -11,14 +11,16 @@ You write the review. The app at http://localhost:8155 shows it while you write.
 
 1. Run `run start --repo DIR --agent NAME`, with your own name. It reviews the current branch, including work that isn't committed. For a pull request add `--pr N`; it is fetched, and the checkout stays as it is. For another base add `--base BRANCH`.
 2. Give the person the page's address, which `start` prints, so they can read along.
-3. `start` lists only the sections that need writing, each with its steps and an example. Read a section's steps when you get to it, not from memory: they change often, and that is the point of this tool. For each one:
+3. `start` lists only the sections that need writing, each with its steps and an example. Read all of those steps now, so you know what to look for, and never rely on what you remember of them: they change often, and that is the point of this tool. Then read the code once, well, start to end. Most sections come from the same understanding.
+4. For each section:
    - `run begin REVIEW SECTION`
    - follow its steps, and write the JSON to a scratch file outside the repository
    - `run put REVIEW SECTION FILE`. It refuses JSON that points at code that isn't there. Look the place up again; never guess a line number.
    - or `run skip REVIEW SECTION "why"`, when there is nothing worth showing.
-4. `run done REVIEW`. Then say in two or three sentences what the change does and where the person should look.
+5. If you can open a browser, look at each section once. Cut-off names and crowded drawings only show there.
+6. `run done REVIEW`. Then say in two or three sentences what the change does and where the person should look.
 
-Start with **How it works**, and write **In short** last, whatever order they are shown in. Read the code once, well, before you write anything: most sections come from the same understanding.
+Start with **How it works**, and write **In short** last, whatever order they are shown in.
 
 Run `start` again whenever the code has moved. It keeps what still holds, says which files changed since the last look, and hands you the last version of each section to start from. Change what is no longer true and leave the rest.
 

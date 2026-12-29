@@ -11,4 +11,4 @@ if [ ! -x "$command" ]; then
   (cd "$root" && blood build fivek.main -o build/5k-pr-review >&2)
 fi
 curl -sf -o /dev/null --max-time 2 http://localhost:8155/api/stamp || nohup "$command" serve >"$root/build/serve.log" 2>&1 </dev/null &
-exec "$command" "$@"
+FIVEK_RUN="$here/run" exec "$command" "$@"

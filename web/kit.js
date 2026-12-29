@@ -215,7 +215,7 @@
         if (level) {
           const right = a.x < b.x, x1 = right ? a.x + a.w : a.x, x2 = right ? b.x : b.x + b.w, y = a.y + a.h / 2, y2 = b.y + b.h / 2;
           const far = parts.some((p) => { const c = at(p.id); return c && Math.abs(c.y - a.y) < 20 && c.x > Math.min(a.x, b.x) + 2 && c.x < Math.max(a.x, b.x) - 2; });
-          if (far) { const ax = a.x + a.w / 2, bx = b.x + b.w / 2; d = `M${ax} ${a.y}C${ax} ${a.y - 26} ${bx} ${b.y - 26} ${bx} ${b.y - 2}`; tip = [bx, b.y - 1, 90]; }
+          if (far) { const ax = a.x + a.w * (right ? 0.82 : 0.18), bx = b.x + b.w * (right ? 0.35 : 0.65); d = `M${ax} ${a.y}C${ax} ${a.y - 26} ${bx} ${b.y - 26} ${bx} ${b.y - 2}`; tip = [bx, b.y - 1, 90]; }
           else { d = `M${x1} ${y}C${(x1 + x2) / 2} ${y} ${(x1 + x2) / 2} ${y2} ${x2 + (right ? -2 : 2)} ${y2}`; tip = [x2 + (right ? -1 : 1), y2, right ? 0 : 180]; }
         } else {
           const x1 = a.x + a.w * slot(l.from, down ? "b" : "t", total(l.from, down ? "b" : "t")), x2 = b.x + b.w * slot(l.to, down ? "t" : "b", total(l.to, down ? "t" : "b"));
@@ -224,10 +224,12 @@
           tip = [x2, y2 + (down ? -1 : 1), down ? 90 : 270];
           // A line that would run behind a part it has nothing to do with goes around it.
           const top = Math.min(y1, y2), bottom = Math.max(y1, y2);
-          const wall = parts.map((p) => ({ id: p.id, ...at(p.id) })).find((c) => c.id !== l.from && c.id !== l.to && c.y > top && c.y + c.h < bottom && Math.min(x1, x2) < c.x + c.w + 6 && Math.max(x1, x2) > c.x - 6);
-          if (wall) {
-            const right = (x1 + x2) / 2 > wall.x + wall.w / 2 || x1 > wall.x + wall.w, side = right ? Math.max(wall.x + wall.w + 16, Math.min(x1, x2)) : Math.min(wall.x - 16, Math.max(x1, x2)), my = wall.y + wall.h / 2, dir = down ? 1 : -1;
-            d = `M${x1} ${y1}C${x1} ${y1 + dir * 16} ${side} ${my - dir * (wall.h / 2 + 12)} ${side} ${my}C${side} ${my + dir * (wall.h / 2 + 8)} ${x2} ${y2 - dir * 22} ${x2} ${y2 - dir * 2}`;
+          const between = parts.map((p) => ({ id: p.id, ...at(p.id) })).filter((c) => c.id !== l.from && c.id !== l.to && c.y > top && c.y + c.h < bottom);
+          const blocked = (x, room) => between.some((c) => x > c.x - room && x < c.x + c.w + room);
+          if (between.some((c) => Math.min(x1, x2) < c.x + c.w + 6 && Math.max(x1, x2) > c.x - 6)) {
+            const mid = (x1 + x2) / 2, gaps = between.flatMap((c) => [c.x - 13, c.x + c.w + 13]).concat(mid).filter((x) => !blocked(x, 10)).sort((p, q) => Math.abs(p - mid) - Math.abs(q - mid));
+            const side = gaps[0] ?? mid, first = Math.min(...between.map((c) => c.y)), last = Math.max(...between.map((c) => c.y + c.h)), [ya, yb] = down ? [first - 4, last + 4] : [last + 4, first - 4];
+            d = `M${x1} ${y1}C${x1} ${(y1 + ya) / 2} ${side} ${(y1 + ya) / 2} ${side} ${ya}L${side} ${yb}C${side} ${(yb + y2) / 2} ${x2} ${(yb + y2) / 2} ${x2} ${y2 - (down ? 2 : -2)}`;
           }
         }
         const cls = `${l.status ?? "same"}${on && l.from !== on && l.to !== on ? " dim" : ""}`;

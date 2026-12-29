@@ -51,7 +51,8 @@ has "start names the review" "$out" "Review \`$R\`, look 1"
 has "work that isn't committed counts" "$out" "2 files"
 is "the checkout is left alone" "$(git status --porcelain)" "$index"
 has "start lists sections to write" "$out" '`how-it-works`'
-hasnt "a section that doesn't apply isn't asked for" "$out" '`data`'
+hasnt "a section that doesn't apply isn't asked for" "$out" '`data` Stored data:'
+has "and start says why" "$out" '- `data`: no changed file matches'
 hasnt "ignored files stay out" "$(git ls-tree -r --name-only "refs/5k-pr-review/$R")" ".env"
 
 # Writing
