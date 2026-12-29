@@ -1,0 +1,6 @@
+{
+  "choices": [
+    { "title": "A plan is stored payment by payment", "undo": "hard", "problem": "Someone has to know what is owed on any day.", "instead": "Store only the number of payments, and work the rest out each time.", "gain": "A payment can be moved or marked paid by itself.", "cost": "Changing an invoice's total means rewriting its plan.", "source": "docs/plans.md", "file": "db/0042_installments.sql", "from": 1, "text": "create table installments (\n  invoice_id uuid not null references invoices(id),\n  n int not null,\n  amount int not null check (amount > 0)\n);" },
+    { "title": "Reminders have a queue of their own", "undo": "easy", "problem": "Late payments need a message.", "instead": "Use the queue that already sends receipts.", "gain": "Reminders can be paused alone.", "cost": "One more thing to run and watch.", "simpler": "The receipts queue can already pause one kind of message. Using it would remove a worker and its settings.", "source": "Not written down, inferred from the code" }
+  ]
+}

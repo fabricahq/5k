@@ -1,0 +1,39 @@
+{
+  "layers": [
+    { "id": "screen", "name": "Screen", "what": "What people see, in the browser" },
+    { "id": "api", "name": "API", "what": "Turns requests into calls" },
+    { "id": "rules", "name": "Billing rules", "what": "Decides what is owed" },
+    { "id": "db", "name": "Database", "what": "Where it is kept" }
+  ],
+  "flows": [
+    { "title": "Ana splits an invoice in three", "about": "She picks three payments, and sees the plan at once.", "steps": [
+      { "layer": "screen", "part": "SplitDialog", "status": "new", "does": "Sends the invoice's number and three payments when Ana presses Split.", "file": "web/SplitDialog.tsx", "from": 31, "focus": [33], "text": "async function submit() {\n  setBusy(true);\n  await api.splitInvoice(invoice.id, { payments: count });\n  close();\n}", "data": { "name": "The request", "value": { "invoice": "inv_204", "payments": 3 } } },
+      { "layer": "api", "part": "splitInvoice", "status": "new", "does": "Checks that Ana may change this invoice, then hands over its total.", "file": "api/invoices.ts", "from": 88, "focus": [90], "text": "router.post(\"/invoices/:id/split\", async (req) => {\n  const invoice = await owned(req.user, req.params.id);\n  return installments.create(invoice, req.body.payments);\n});", "data": { "name": "The request", "value": { "invoice": "inv_204", "payments": 3, "total": 10000 } } },
+      { "layer": "rules", "part": "split", "status": "new", "does": "Divides $100.00 by three and gives the odd cent to the first payment.", "file": "billing/split.ts", "from": 12, "focus": [15, 16], "text": "export function split(total: Cents, parts: number): Cents[] {\n  const each = Math.floor(total / parts);\n  // The first payments carry the cents that don't divide.\n  const extra = total - each * parts;\n  return Array.from({ length: parts }, (_, i) => each + (i < extra ? 1 : 0));\n}", "data": { "name": "The plan", "value": [3334, 3333, 3333] } },
+      { "layer": "db", "part": "installments", "status": "new", "does": "Keeps one row for each payment, with its due date.", "file": "db/installments.sql", "from": 4, "focus": [4, 5], "text": "insert into installments (invoice_id, n, amount, due_on)\nselect $1, n, amount, $2 + (n || ' months')::interval\nfrom unnest($3::int[]) with ordinality as p(amount, n);", "data": { "name": "A row", "value": { "invoice_id": "inv_204", "n": 1, "amount": 3334, "due_on": "2027-02-01" } } },
+      { "layer": "screen", "part": "PaymentPlan", "status": "new", "does": "Shows three payments and $100.00 still owed.", "file": "web/PaymentPlan.tsx", "from": 9, "focus": [10], "text": "<ol>\n  {plan.map((p) => <Payment key={p.n} {...p} />)}\n</ol>" }
+    ] }
+  ],
+  "shapes": [
+    { "name": "An installment", "about": "One payment of a plan, from the database to the screen.", "at": [{ "layer": "db", "type": "installments" }, { "layer": "api", "type": "Installment" }, { "layer": "screen", "type": "PaymentProps" }], "fields": [
+      { "name": "Amount", "status": "new", "at": { "db": "amount int", "api": "amount: Cents", "screen": "amount: string" }, "note": "Cents until the screen, which formats it" },
+      { "name": "Due date", "status": "new", "at": { "db": "due_on date", "api": "dueOn: string", "screen": "due: Date" } },
+      { "name": "Who created it", "status": "new", "at": { "db": "created_by uuid" }, "note": "Kept for the audit log only" }
+    ] }
+  ],
+  "map": {
+    "parts": [
+      { "id": "invoice", "name": "Invoice page", "layer": "screen", "status": "changed", "does": "Shows an invoice, and now its plan." },
+      { "id": "api", "name": "Invoices API", "layer": "api", "status": "changed", "does": "Reads and changes invoices." },
+      { "id": "owed", "name": "Amount owed", "layer": "rules", "status": "changed", "does": "Works out what is still to pay." },
+      { "id": "split", "name": "Splitting", "layer": "rules", "status": "new", "does": "Divides a total into payments." },
+      { "id": "invoices", "name": "invoices", "layer": "db", "status": "same", "does": "One row per invoice." },
+      { "id": "installments", "name": "installments", "layer": "db", "status": "new", "does": "One row per payment." }
+    ],
+    "links": [
+      { "from": "invoice", "to": "api", "says": "asks for the invoice" }, { "from": "api", "to": "owed", "says": "asks what is owed" }, { "from": "owed", "to": "invoices", "says": "reads the total" },
+      { "from": "api", "to": "split", "says": "asks for a plan", "status": "new" }, { "from": "split", "to": "installments", "says": "keeps the plan", "status": "new" }, { "from": "owed", "to": "installments", "says": "adds up unpaid payments", "status": "new" }
+    ],
+    "changes": ["What is owed now comes from the unpaid installments, not from the invoice alone.", "Splitting is a part of its own, so it can be tested without a database."]
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "undo": "Going back drops every payment plan. The invoices themselves stay as they were.",
+  "tables": [
+    { "name": "installments", "status": "new", "row": "One payment of a plan", "columns": [
+      { "name": "invoice_id", "type": "uuid", "status": "new", "means": "The invoice it pays, `invoices.id`" }, { "name": "n", "type": "int", "status": "new", "means": "Its place in the plan, from 1" },
+      { "name": "amount", "type": "int", "status": "new", "means": "In cents" }, { "name": "due_on", "type": "date", "status": "new", "means": "When it is due" }, { "name": "paid_at", "type": "timestamptz", "status": "new", "means": "Empty until it is paid" } ],
+      "rules": ["An amount can't be zero or less.", "A plan can't have two payments with the same number.", "People see only their own organization's rows."],
+      "rows": [{ "invoice_id": "inv_204", "n": 1, "amount": 3334, "due_on": "2027-02-01", "paid_at": "2027-01-30T09:12Z" }, { "invoice_id": "inv_204", "n": 2, "amount": 3333, "due_on": "2027-03-01", "paid_at": null }],
+      "file": "db/0042_installments.sql", "from": 1, "text": "create table installments (\n  invoice_id uuid not null references invoices(id),\n  n int not null,\n  amount int not null check (amount > 0),\n  due_on date not null,\n  paid_at timestamptz,\n  primary key (invoice_id, n)\n);" },
+    { "name": "invoices", "status": "changed", "row": "One bill to a customer", "columns": [{ "name": "id", "type": "uuid", "status": "same", "means": "" }, { "name": "state", "type": "text", "status": "changed", "was": "status", "means": "Open, paid or void" }] }
+  ],
+  "existing": [{ "table": "invoices", "before": { "id": "inv_112", "status": "unpaid" }, "after": { "id": "inv_112", "state": "open" }, "note": "Every unpaid invoice becomes open." }]
+}

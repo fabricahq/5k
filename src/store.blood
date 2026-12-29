@@ -1,0 +1,116 @@
+/// Reviews on disk. Each is a folder, so an agent, the app and a person with a text editor all see the same thing:
+///
+///   reviews/<id>/review.json        what is being reviewed, and where each section stands
+///   reviews/<id>/parts/<sid>.json   what the agent wrote for a section
+///   reviews/<id>/media/             screenshots and recordings
+namespace fivek
+
+/// Where one section of a review stands. `head` and `recipe` say what it was written from, so it can be told when
+/// either has moved on.
+@derive(Eq, Show, std.Json)
+pub struct Part { pub id: str, pub state: str = "waiting", pub note: str = "", pub head: str = "", pub recipe: str = "", pub at: i64 = 0 }
+
+@derive(Eq, Show, std.Json)
+pub struct Review {
+    pub id: str = ""
+    pub title: str = ""
+    /// `owner/name`, or the folder's name when it has no remote.
+    pub repo: str = ""
+    /// The checkout the agent works in, and the Git folder behind it. The second outlives a worktree.
+    pub dir: str = ""
+    pub git: str = ""
+    pub branch: str = ""
+    pub base_name: str = ""
+    pub base: str = ""
+    pub head: str = ""
+    /// The head holds work that isn't committed yet.
+    pub unsaved: bool = false
+    pub pull: u64 = 0
+    pub url: str = ""
+    pub agent: str = ""
+    pub state: str = "running"
+    pub looks: u64 = 0
+    pub started: i64 = 0
+    pub touched: i64 = 0
+    pub seen: i64 = 0
+    pub parts: Vec<Part> = []
+}
+
+/// What the app and the commands share: where reviews are kept and where the official sections live.
+@derive(Eq, Show)
+pub struct Place { pub home: str, pub library: str, pub web: str }
+
+pub fn Place.review_dir(p: Place, id: str) -> str { "${p.home}/reviews/$id" }
+
+/// Names that come from an address or a command must be plain before they become part of a path.
+pub fn is_name(s: str) -> bool {
+    if s.is_empty() || s.len() > 120 || s.starts_with(".") || s.contains("..") { return false }
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if !((b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '-' || b == '_' || b == '.') { return false }
+    }
+    true
+}
+
+/// `Feat/Add thing` as `feat-add-thing`.
+pub fn slug(s: str) -> str {
+    let out = std.bytes.Bytes.new()
+    let gap = false
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        let low = if b >= 'A' && b <= 'Z' { b + 32 } else { b }
+        if (low >= 'a' && low <= 'z') || (low >= '0' && low <= '9') {
+            if gap && out.len() > 0 { out.push_byte('-') }
+            out.push_byte(low)
+            gap = false
+        } else { gap = true }
+    }
+    let text = std.text.from_utf8_lossy(out.view_of())
+    if text.len() > 80 { text[0..80].clone() } else { text }
+}
+
+pub fn Place.load(p: Place, id: str) -> Option<Review> needs { std.sys.Fs } {
+    if !is_name(id) { return .None }
+    let r = std.json.decode<Review>(read("${p.review_dir(id)}/review.json")) ?? return .None
+    if r.id.is_empty() { .None } else { .Some(r) }
+}
+
+pub fn Place.keep(p: Place, r: Review) needs { std.sys.Fs } fails { Trouble } {
+    save("${p.review_dir(r.id)}/review.json", std.json.encode(r))?
+}
+
+/// Every review, the most recently touched first.
+pub fn Place.reviews(p: Place) -> Vec<Review> needs { std.sys.Fs } {
+    let out: Vec<Review> = []
+    for e in std.sys.Fs.list("${p.home}/reviews") ?? [] { if e.kind is .Dir { if p.load(e.name) is .Some(r) { out.push(r.clone()) } } }
+    out.sort_by { (a: Review, b: Review) -> Ordering => std.Ord.cmp(b.touched, a.touched) }
+    out
+}
+
+pub fn Review.part(r: Review, id: str) -> Part { for x in r.parts { if x.id == id { return x.clone() } }; Part { id: id.clone(), state: "none" } }
+
+pub fn Review.set(mut r: Review, part: Part) {
+    for i in 0..r.parts.len() { if r.parts[i].id == part.id { r.parts[i] = part.clone(); return } }
+    r.parts.push(part.clone())
+}
+
+/// `running` until the agent says it is done. One that has said nothing for a while has most likely stopped.
+pub fn Review.standing(r: Review, now: i64) -> str {
+    if r.state != "running" { return if r.seen >= r.touched { "read" } else { "ready" } }
+    if now - r.touched > 45 * 60 { "quiet" } else { "running" }
+}
+
+pub fn Review.short_head(r: Review) -> str { clip_to(r.head, 9) }
+pub fn clip_to(s: str, n: u64) -> str { if s.len() <= n { s.clone() } else { s[0..n].clone() } }
+
+/// Changes one review while no other command does, so two agents writing sections at once can't undo each other.
+/// A lock is a folder: making it either works or fails. One left behind by a crash is taken over after ten seconds.
+pub fn Place.lock(p: Place, id: str) needs { std.sys.Fs, std.sys.Clock } {
+    let at = "${p.review_dir(id)}/.lock"
+    for _ in 0..200 {
+        let made = try std.sys.Fs.create_dir_mode(at, 448)
+        if made is .Ok(_) { return }
+        std.time.sleep(std.time.millis(50))
+    }
+}
+pub fn Place.unlock(p: Place, id: str) needs { std.sys.Fs } { std.sys.Fs.remove_tree("${p.review_dir(id)}/.lock") ?? () }

@@ -1,0 +1,10 @@
+{
+  "now": "People can pay an invoice in up to twelve installments, and see what is still owed.",
+  "points": ["Split an open invoice into equal monthly payments", "See each payment's due date and whether it was paid", "Send a reminder for a late installment from the invoice"],
+  "attention": { "level": "read", "minutes": 25, "why": "It changes how the amount owed is worked out, which every payment screen relies on." },
+  "look": [
+    { "title": "How a total is split", "why": "Rounding decides who pays the odd cent.", "file": "billing/split.ts", "from": 12, "to": 19, "focus": [15, 16], "text": "export function split(total: Cents, parts: number): Cents[] {\n  const each = Math.floor(total / parts);\n  // The first payments carry the cents that don't divide.\n  const extra = total - each * parts;\n  return Array.from({ length: parts }, (_, i) => each + (i < extra ? 1 : 0));\n}" },
+    { "title": "Invoices already open", "why": "Existing rows get one installment each when the migration runs.", "section": "data" }
+  ],
+  "skim": ["The generated API client, which follows from the new operation", "Forty catalog entries that only gained a field"]
+}

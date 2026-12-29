@@ -1,0 +1,117 @@
+/// Runs other programs and reads files. Everything asked of the outside world goes through `git`, `gh`
+/// and `claude`, always as an argument list and never as shell text.
+namespace fivek
+
+/// Something went wrong, in words for the person reading the screen.
+@derive(Eq, Show, std.Json)
+pub struct Trouble { pub message: str }
+
+pub struct Ran { pub ok: bool, pub out: str, pub err: str }
+
+/// The last lines of what a program said, without color codes, for showing beside a failure.
+pub fn Ran.said(r: Ran) -> str {
+    let text = strip_ansi(if r.err.trim().is_empty() { r.out.clone() } else { r.err.clone() })
+    tail_lines(text, 40)
+}
+
+pub struct Cmd { argv: Vec<str>, cwd: str = "", env: Vec<(str, str)> = [], minutes: u64 = 10 }
+
+pub fn cmd(argv: [str]) -> Cmd { Cmd { argv: [a.clone() for a in argv] } }
+pub fn Cmd.in_dir(move c: Cmd, dir: str) -> Cmd { c.cwd = dir.clone(); c }
+pub fn Cmd.with_env(move c: Cmd, key: str, value: str) -> Cmd { c.env.push((key.clone(), value.clone())); c }
+pub fn Cmd.within(move c: Cmd, minutes: u64) -> Cmd { c.minutes = minutes; c }
+
+/// Whether a name can be a version, a branch or a commit. Names come from addresses and from the code of pull requests,
+/// and Git takes one that starts with a dash for an option, some of which write files.
+pub fn is_ref(name: str) -> bool {
+    if name.is_empty() || name.len() > 200 || name.contains("..") { return false }
+    for i in 0..name.len() {
+        let b = name.byte(i)
+        let plain = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+        if !plain && (i == 0 || !(b == '.' || b == '-' || b == '/' || b == '+')) { return false }
+    }
+    true
+}
+
+pub fn git(repo: str, args: [str]) -> Cmd {
+    // Names come as they are, and diffs look the same whatever the settings of whoever runs this.
+    let c = cmd(["git", "-C", repo.clone(), "-c", "core.quotePath=false", "-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false"])
+    for a in args { c.argv.push(a.clone()) }
+    c
+}
+
+/// Extra variables go through `/usr/bin/env`, so the rest of the environment is inherited untouched.
+fn Cmd.command(c: Cmd) -> std.sys.Command {
+    let argv: Vec<str> = []
+    if c.env.len() > 0 {
+        argv.push("/usr/bin/env")
+        for pair in c.env { argv.push("${pair.0}=${pair.1}") }
+    }
+    for a in c.argv { argv.push(a.clone()) }
+    let made = std.sys.command(argv[0])
+    for i in 1..argv.len() { std.sys.arg(mut made, argv[i]) }
+    made.cwd = c.cwd.clone()
+    made.timeout_ns = c.minutes * 60_000_000_000
+    made
+}
+
+fn ran(o: std.sys.Output) -> Ran {
+    let ok = match o.status { .Code { code } => code == 0, _ => false }
+    Ran { ok, out: o.stdout.clone(), err: if o.timed_out { "${o.stderr}\nStopped: it took too long." } else { o.stderr.clone() } }
+}
+
+pub fn Cmd.run(c: Cmd) -> Ran needs { std.sys.Process } {
+    let out = std.sys.Process.run_status(c.command()) catch {
+        std.sys.IoError { .. } => return Ran { ok: false, out: "", err: "Could not run ${c.argv[0]}, or it took longer than ${c.minutes} minutes." }
+    }
+    ran(out)
+}
+
+/// The output of a program that must succeed.
+pub fn Cmd.text(c: Cmd) -> str needs { std.sys.Process } fails { Trouble } {
+    let r = c.run()
+    if !r.ok { fail Trouble { message: r.said() } }
+    r.out.clone()
+}
+
+/// Starts a program that outlives this call. Its output goes to `log`.
+pub fn start_detached(argv: [str], cwd: str, log: str) needs { std.sys.Process } fails { Trouble } {
+    let all: Vec<str> = ["/bin/sh", "-c", "log=\"$$1\"; shift; \"$$@\" </dev/null >\"$$log\" 2>&1 &", "5k-pr-review", log.clone()]
+    for a in argv { all.push(a.clone()) }
+    let _ = cmd(all).in_dir(cwd).text()?
+}
+
+pub fn read(path: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text(path) ?? "" }
+
+pub fn exists(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) ?? false }
+
+/// Replaces a file in one step, so a reader never sees half of it.
+pub fn save(path: str, text: str) needs { std.sys.Fs } fails { Trouble } {
+    try {
+        std.sys.Fs.make_dir_all(std.path.parent(path) ?? ".")?
+        std.sys.Fs.write_atomic(path, text)?
+    } catch { std.sys.IoError { path: at, .. } => fail Trouble { message: "Could not write $at." } }
+}
+
+/// Files under `root`, as sorted paths relative to it. Skips version control and tool caches.
+pub fn walk(root: str) -> Vec<str> needs { std.sys.Fs } {
+    let found: Vec<str> = []
+    let todo: Vec<str> = [""]
+    let skip: Vec<str> = [".git", "node_modules"]
+    while todo.len() > 0 {
+        let dir = todo.pop() ?? ""
+        let entries = std.sys.Fs.list(if dir.is_empty() { root.clone() } else { "$root/$dir" }) ?? []
+        for e in entries {
+            let path = if dir.is_empty() { e.name.clone() } else { "$dir/${e.name}" }
+            if e.kind is .Dir {
+                if !skip.contains(e.name) { todo.push(path) }
+            } else { found.push(path) }
+        }
+    }
+    found.sort()
+    found
+}
+
+pub fn sha256(text: str) -> str { std.enc.hex_32(std.crypto.sha256(std.bytes.of_str(text))) }
+
+pub fn now() -> i64 needs { std.sys.Clock } { std.time.wall_ns() / 1_000_000_000 }

@@ -1,0 +1,7 @@
+{
+  "limits": "This example has no pictures. A real review shows each screen as it looks at the head.",
+  "screens": [
+    { "title": "Splitting an invoice", "status": "new", "says": ["Ana picks how many payments, and sees each amount before she agrees.", "The odd cent is on the first payment, and the dialog says so."], "parts": [{ "name": "SplitDialog", "status": "new", "file": "web/SplitDialog.tsx", "from": 31, "text": "async function submit() {\n  setBusy(true);\n  await api.splitInvoice(invoice.id, { payments: count });\n  close();\n}" }] },
+    { "title": "Reading an invoice", "status": "changed", "says": ["Below the total there is now a list of payments. Before, there was only the total."], "parts": [] }
+  ]
+}

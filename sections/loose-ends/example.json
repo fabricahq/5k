@@ -1,0 +1,7 @@
+{
+  "items": [
+    { "kind": "unused", "title": "`remainingCents` has no callers", "says": "The old way to work out what is owed. The last use went away with this change.", "fix": "Delete it and its test.", "now": true, "places": [{ "file": "billing/owed.ts", "from": 40, "text": "export function remainingCents(invoice: Invoice): Cents {\n  return invoice.total - invoice.paid;\n}" }] },
+    { "kind": "promised", "title": "Plans over twelve payments", "says": "A TODO says to raise the limit once reminders are in batches.", "fix": "Make it an issue, so it isn't forgotten.", "places": [] }
+  ],
+  "looked": ["`knip` at both commits. It can't see names built from strings."]
+}

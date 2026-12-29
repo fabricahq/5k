@@ -1,0 +1,326 @@
+/// The app: pages, the frames sections are drawn in, and the few requests that change something. It listens on this
+/// computer only and keeps nothing in memory, so commands and the app can't disagree.
+///
+/// A section's `view.js` may come from the repository under review, so it is treated as somebody else's code: it runs in
+/// a frame with an origin of its own that can't reach the network, this server or the page around it. What it needs, it
+/// asks the page for, and the page only hands out code of the review being read.
+namespace fivek
+
+pub struct Web { place: Place, me: str, port: u64 }
+
+const HOME: u32 = 1
+const REVIEW: u32 = 2
+const REVIEW_AT: u32 = 3
+const SECTIONS: u32 = 4
+const SECTION: u32 = 5
+const FRAME: u32 = 6
+const VIEW: u32 = 7
+const MEDIA: u32 = 8
+const ASSET: u32 = 9
+const STAMP: u32 = 10
+const CODE: u32 = 11
+const DIFF: u32 = 12
+const DRAFT_DIFF: u32 = 13
+const ASK: u32 = 20
+const DRAFT_ACT: u32 = 21
+const SECTION_ACT: u32 = 22
+const UNDO: u32 = 23
+const READ: u32 = 24
+
+const ASSETS: [(str, str); 5] = [("app.css", "text/css; charset=utf-8"), ("app.js", "text/javascript; charset=utf-8"), ("kit.css", "text/css; charset=utf-8"), ("kit.js", "text/javascript; charset=utf-8"), ("icon.svg", "image/svg+xml")]
+
+pub fn text_of(bytes: [u8]) -> str { std.text.from_utf8_lossy(bytes) }
+
+fn query(req: http.Request, key: str) -> str { std.url.query_param(text_of(req.query()), key) ?? "" }
+
+/// Another site can't use this server through a name it controls.
+fn own_host(host: str) -> bool { let name = before(host, ":"); name == "localhost" || name == "127.0.0.1" }
+
+const PAGE_RULES: str = "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self'; frame-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'"
+
+pub layer App.Fivek(w: Web): http.App needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add(.Get, "/", HOME)?
+        b.add(.Get, "/r/{id}", REVIEW)?
+        b.add(.Get, "/r/{id}/{section}", REVIEW_AT)?
+        b.add(.Get, "/sections", SECTIONS)?
+        b.add(.Get, "/sections/{id}", SECTION)?
+        b.add(.Get, "/frame/{id}/{section}", FRAME)?
+        b.add(.Get, "/view/{id}/{section}", VIEW)?
+        b.add(.Get, "/media/{id}/{name}", MEDIA)?
+        for a in ASSETS { b.add(.Get, "/${a.0}", ASSET)? }
+        b.add(.Get, "/api/stamp", STAMP)?
+        b.add(.Get, "/api/code/{id}", CODE)?
+        b.add(.Get, "/api/diff/{id}", DIFF)?
+        b.add(.Get, "/api/draft/{id}/diff", DRAFT_DIFF)?
+        b.add(.Post, "/api/ask/{id}", ASK)?
+        b.add(.Post, "/api/draft/{id}/{act}", DRAFT_ACT)?
+        b.add(.Post, "/api/section/{id}/{act}", SECTION_ACT)?
+        b.add(.Post, "/api/undo/{commit}", UNDO)?
+        b.add(.Post, "/api/read/{id}", READ)?
+    }
+
+    fn handle(mut req: http.Request) -> http.Response {
+        if http.unmatched_response(req) is .Some(answer) { return answer }
+        let host = req.header("Host") ?? ""
+        if !own_host(host) { return http.Response.text(403, "5k-pr-review answers only at localhost.") }
+        let id = req.route_id()
+        let answer = if id >= ASK {
+            // A page elsewhere can post to localhost, but it can't add this header without being asked, and it is refused.
+            if req.header("X-5k") is .None { http.Response.text(403, "Not from 5k-pr-review.") } else { act_on(w, req) }
+        } else { show(w, req) }
+        if id == FRAME {
+            let from = "http://$host"
+            let review = req.param(0) ?? ""
+            answer = answer.with_header("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; script-src $from/kit.js $from/view/; style-src $from/kit.css 'unsafe-inline'; img-src $from/media/$review/ data:; media-src $from/media/$review/; form-action 'none'; base-uri 'none'; frame-ancestors $from")
+        } else { answer = answer.with_header("Content-Security-Policy", PAGE_RULES) }
+        answer.with_header("Cache-Control", "no-store").with_header("X-Content-Type-Options", "nosniff").with_header("Referrer-Policy", "no-referrer")
+    }
+}
+
+fn not_found() -> http.Response { http.Response.text(404, "Not found.") }
+
+/// Something that changes exactly when what a page shows does.
+fn stamp_for(p: Place, path: str, now: i64) -> str needs { std.sys.Fs, std.sys.Process } {
+    let parts: Vec<str> = []
+    if path.starts_with("/r/") {
+        let bits = path.split("/")
+        let id = bits[2].clone()
+        let r = p.load(id) ?? return "gone"
+        parts.push(std.json.encode(r))
+        parts.push(r.standing(now))
+        for d in p.drafts(id) { parts.push(std.json.encode(d)); if d.state == "working" { parts.push(p.doing(d)) } }
+        let on = if bits.len() > 3 { bits[3].clone() } else { "" }
+        for s in p.sections(r.dir) { parts.push(s.recipe_mark()); parts.push("${s.id}${s.title}${s.asks}"); if s.id == on || on.is_empty() { parts.push(sha256(read(s.view))); parts.push(sha256(read("${p.review_dir(id)}/parts/${s.id}.json"))) } }
+    } else {
+        for r in p.reviews() { parts.push("${r.id}${r.touched}${r.seen}${r.standing(now)}${std.json.encode(r.parts)}") }
+        parts.push(read("${p.library}/order"))
+        parts.push(git_in(p.library, ["rev-parse", "HEAD"]).run().out.clone())
+        if path.starts_with("/sections/") { if p.section("", after(path, "/sections/")) is .Some(s) { parts.push(sha256("${read(s.view)}${s.recipe}${read(s.example)}")) } }
+    }
+    parts.push(sha256("${read("${p.web}/kit.js")}${read("${p.web}/kit.css")}"))
+    clip_to(sha256(std.text.join(parts, "\n")), 16)
+}
+
+/// Where a section's frame is, with a mark that changes when anything it is made of does.
+fn frame_url(p: Place, review: str, s: Section, data: str, draft: str) -> str needs { std.sys.Fs } {
+    let v = clip_to(sha256("${read(s.view)}$data${read("${p.web}/kit.js")}${read("${p.web}/kit.css")}"), 12)
+    "/frame/$review/${s.id}?v=$v${if draft.is_empty() { "" } else { "&draft=$draft" }}"
+}
+
+/// Commits on the branch that this review hasn't seen. Unknown counts as none.
+fn behind(r: Review) -> u64 needs { std.sys.Process } {
+    if r.branch.is_empty() || !is_ref(r.branch) || r.unsaved { return 0 }
+    let most: u64 = 0
+    for name in ["refs/heads/${r.branch}", "refs/remotes/origin/${r.branch}"] {
+        let got = at_git(r.git, ["rev-list", "--count", "${r.head}..$name"]).run()
+        if got.ok { most = std.num.max(most, std.num.parse_u64(got.out.trim()) ?? 0) }
+    }
+    most
+}
+
+fn show(w: Web, req: http.Request) -> http.Response needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let p = w.place.clone()
+    let t = now()
+    let a = req.param(0) ?? ""
+    match req.route_id() {
+        1 => http.Response.html(200, home_page(p.reviews().view_of(), t, stamp_for(p, "/", t)))
+        2 | 3 => {
+            let .Some(r) = p.load(a) else { return http.Response.html(404, missing_page(p.reviews().view_of(), t)) }
+            let sections = p.sections(r.dir)
+            let on = req.param(1) ?? ""
+            if on.is_empty() {
+                // The first section that is written, or the first one.
+                for s in sections { if on.is_empty() && r.part(s.id).state == "ready" { on = s.id.clone() } }
+                if on.is_empty() && sections.len() > 0 { on = sections[0].id.clone() }
+            }
+            let drafts = p.drafts(a)
+            let frame = ""
+            let draft_frame = ""
+            let doing = ""
+            for s in sections { if s.id == on && r.part(on).state == "ready" { frame = frame_url(p, a, s, read("${p.review_dir(a)}/parts/$on.json"), "") } }
+            for d in drafts {
+                if (d.section == on && !d.section.is_empty()) || on == "new.${d.id}" {
+                    if d.state == "working" { doing = p.doing(d) }
+                    if d.state == "ready" { if p.draft_section(d) is .Some(s) { draft_frame = frame_url(p, a, s, read("${p.draft_dir(d.id)}/work/data.json"), d.id) } }
+                }
+            }
+            http.Response.html(200, review_page(Open { review: r.clone(), sections, on: on.clone(), drafts, doing, now: t, stamp: stamp_for(p, "/r/$a/$on", t), frame, draft_frame, behind: behind(r) }))
+        }
+        4 => http.Response.html(200, sections_page(p.sections("").view_of(), library_spare(p.library).view_of(), p.history(".", 12).view_of(), p.library, t, p.reviews().view_of(), stamp_for(p, "/sections", t)))
+        5 => {
+            let .Some(s) = p.section("", a) else { return http.Response.html(404, missing_page(p.reviews().view_of(), t)) }
+            let frame = if s.example.is_empty() { "" } else { frame_url(p, "example", s, read(s.example), "") }
+            http.Response.html(200, section_page(s, frame, p.history(a, 20).view_of(), t, p.reviews().view_of(), stamp_for(p, "/sections/$a", t)))
+        }
+        6 => frame(p, a, req.param(1) ?? "", query(req, "draft"))
+        7 => {
+            let s = shown(p, a, req.param(1) ?? "", query(req, "draft")) ?? return not_found()
+            http.Response.text(200, if s.view.is_empty() { "view((data, kit) => kit.blocks(data));" } else { read(s.view) }).with_content_type("text/javascript; charset=utf-8")
+        }
+        8 => {
+            let name = req.param(1) ?? ""
+            let kind = kind_of_media(name)
+            if !is_name(a) || !is_name(name) || kind.is_empty() { return not_found() }
+            let bytes = std.sys.Fs.read("${p.review_dir(a)}/media/$name") catch { std.sys.IoError { .. } => return not_found() }
+            http.Response.bytes(200, bytes).with_content_type(kind)
+        }
+        9 => {
+            let name = after(text_of(req.path()), "/")
+            for x in ASSETS { if x.0 == name { return http.Response.text(200, read("${p.web}/$name")).with_content_type(x.1) } }
+            not_found()
+        }
+        10 => http.Response.text(200, stamp_for(p, query(req, "at"), t))
+        11 => code(p, a, req)
+        12 => {
+            let .Some(r) = p.load(a) else { return not_found() }
+            let path = query(req, "path")
+            let was = query(req, "was")
+            let args: Vec<str> = ["diff", "--no-color", "-M", "-U4", r.base.clone(), r.head.clone(), "--"]
+            if !was.is_empty() { args.push(was) }
+            args.push(path)
+            http.Response.text(200, clip(at_git(r.git, args).run().out, 400_000))
+        }
+        13 => { let .Some(d) = p.draft(a) else { return not_found() }; http.Response.text(200, p.draft_diff(d)) }
+        _ => not_found()
+    }
+}
+
+/// The section a frame shows: a draft of it, the review's own, or the library's with its example.
+fn shown(p: Place, review: str, section: str, draft: str) -> Option<Section> needs { std.sys.Fs } {
+    if !draft.is_empty() { let d = p.draft(draft) ?? return .None; return p.draft_section(d) }
+    if review == "example" { return p.section("", section) }
+    let r = p.load(review) ?? return .None
+    p.section(r.dir, section)
+}
+
+@derive(std.Json) struct Around { example: bool = false, title: str = "", repo: str = "", branch: str = "", base: str = "", url: str = "", pull: u64 = 0, media: str = "", files: Vec<File> = [], sections: Vec<str> = [] }
+
+/// JSON inside a page: a `<` in it must not end the script element early.
+fn in_page(json: str) -> html.Html { html.Html.raw_trusted(json.replace("<", "\\u003c")) }
+
+fn frame(p: Place, review: str, section: str, draft: str) -> http.Response needs { std.sys.Fs, std.sys.Process } {
+    let s = shown(p, review, section, draft) ?? return not_found()
+    let around = Around { example: review == "example" }
+    let data = ""
+    if review == "example" { data = read(s.example) } else {
+        let .Some(r) = p.load(review) else { return not_found() }
+        data = if draft.is_empty() { read("${p.review_dir(review)}/parts/$section.json") } else { read("${p.draft_dir(draft)}/work/data.json") }
+        around = Around { title: r.title.clone(), repo: r.repo.clone(), branch: r.branch.clone(), base: r.base_name.clone(), url: r.url.clone(), pull: r.pull, media: "/media/$review/", files: changed(r.git, r.base, r.head), sections: [x.id.clone() for x in r.parts if x.state == "ready"] }
+    }
+    if data.trim().is_empty() { data = "{}" }
+    let from = "/view/$review/${s.id}${if draft.is_empty() { "" } else { "?draft=$draft" }}"
+    http.Response.html(200, html"""
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${s.title}</title>
+<link rel="stylesheet" href="/kit.css">
+</head>
+<body>
+<div id="root"></div>
+<script type="application/json" id="data">${in_page(data)}</script>
+<script type="application/json" id="around">${in_page(std.json.encode(around))}</script>
+<script src="/kit.js"></script>
+<script src="$from"></script>
+</body>
+</html>
+""")
+}
+
+@derive(std.Json) struct Line { n: u64, text: str, added: bool = false }
+@derive(std.Json) struct Lines { ok: bool, message: str = "", lines: Vec<Line> = [], total: u64 = 0 }
+
+/// Lines of a file as they are at the head or the base, each marked when this change added or removed it.
+fn code(p: Place, id: str, req: http.Request) -> http.Response needs { std.sys.Fs, std.sys.Process } {
+    let .Some(r) = p.load(id) else { return not_found() }
+    let path = query(req, "path")
+    let old = query(req, "side") == "base"
+    let .Some(text) = file_at(r.git, if old { r.base.clone() } else { r.head.clone() }, path) else { return http.Response.json(200, Lines { ok: false, message: "$path isn't there any more." }) }
+    let all = text.lines()
+    let a = std.num.max(std.num.parse_u64(query(req, "from")) ?? 1, 1)
+    let b = std.num.min(std.num.parse_u64(query(req, "to")) ?? all.len(), std.num.min(all.len(), a + 400))
+    let marks: Set<u64> = Set.new<u64>()
+    for l in at_git(r.git, ["diff", "--no-color", "-U0", "-M", r.base.clone(), r.head.clone()]).run_for(path, old) { let _ = marks.insert(l) }
+    let out: Vec<Line> = []
+    for i in a..b + 1 { if i <= all.len() { out.push(Line { n: i, text: all[i - 1].clone(), added: marks.contains(i) }) } }
+    http.Response.json(200, Lines { ok: true, lines: out, total: all.len() })
+}
+
+/// The numbers of the lines a change touches in one file, on one side. The whole diff is read because a moved file is
+/// only recognized as moved when both its names are in view.
+fn Cmd.run_for(c: Cmd, path: str, old: bool) -> Vec<u64> needs { std.sys.Process } {
+    let out: Vec<u64> = []
+    let mine = false
+    let was = ""
+    for l in c.run().out.lines() {
+        if l.starts_with("diff --git ") { mine = false; was = "" }
+        else if l.starts_with("--- ") { was = after(after(l, "--- "), "a/") }
+        else if l.starts_with("+++ ") { mine = if old { was == path } else { after(after(l, "+++ "), "b/") == path } }
+        else if mine && l.starts_with("@@ ") {
+            let spans = l.split(" ")
+            if spans.len() < 3 { continue }
+            let span = if old { after(spans[1], "-") } else { after(spans[2], "+") }
+            let first = std.num.parse_u64(before(span, ",")) ?? 0
+            let count = if span.contains(",") { std.num.parse_u64(after_last(span, ",")) ?? 0 } else { 1 }
+            for i in 0..count { out.push(first + i) }
+        }
+    }
+    out
+}
+
+@derive(std.Json) struct Wish { section: str = "", scope: str = "library", text: str = "", draft: str = "", model: str = "" }
+@derive(std.Json) struct Answer { ok: bool, message: str = "", go: str = "" }
+
+fn say(ok: bool, message: str, go: str) -> http.Response { http.Response.json(if ok { 200 } else { 409 }, Answer { ok, message: message.clone(), go: go.clone() }) }
+
+fn act_on(w: Web, req: http.Request) -> http.Response needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let p = w.place.clone()
+    let a = req.param(0) ?? ""
+    let act = req.param(1) ?? ""
+    try {
+        match req.route_id() {
+            20 => {
+                let wish = std.json.decode<Wish>(text_of(req.body_bytes())) catch { std.json.Bad { .. } => return say(false, "That request could not be read.", "") }
+                let .Some(r) = p.load(a) else { return say(false, "The review is gone.", "") }
+                let d = p.ask_for(r, wish.section, wish.scope, wish.text, wish.model, wish.draft, w.me)?
+                say(true, "", if d.section.is_empty() { "/r/$a/new.${d.id}" } else { "" })
+            }
+            21 => {
+                let .Some(d) = p.draft(a) else { return say(false, "That draft is gone.", "") }
+                if act == "keep" { let said = p.accept(a)?; let now_is = p.draft(a) ?? d.clone(); say(true, said, "/r/${d.review}/${now_is.section}") }
+                else if act == "discard" { p.discard(a)?; say(true, if d.state == "working" { "Stopped." } else { "Discarded." }, if d.section.is_empty() { "/r/${d.review}" } else { "" }) }
+                else { say(false, "Unknown request.", "") }
+            }
+            22 => { p.arrange(a, act)?; say(true, "", "") }
+            23 => { p.undo(a)?; say(true, "Undone. The next review uses the section as it was.", "") }
+            24 => {
+                p.lock(a)
+                defer p.unlock(a)
+                let .Some(r) = p.load(a) else { return say(false, "The review is gone.", "") }
+                r.seen = now()
+                p.keep(r)?
+                say(true, "", "/")
+            }
+            _ => say(false, "Unknown request.", "")
+        }
+    } catch { Trouble { message } => say(false, message, "") }
+}
+
+fn serve(p: Place, a: Args, me: str) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Net, std.sys.Poll } fails { Trouble } {
+    let port = std.num.parse_u64(a.get("port", "8155")) ?? 8155
+    // The Mac app names itself as the owner, so its server doesn't outlive it.
+    let owner = a.get("owner", "")
+    let w = Web { place: p.clone(), me: me.clone(), port }
+    std.sys.Stdio.eprintln("5k-pr-review is at http://localhost:$port")
+    let options = http.ServeOptions { addr: http.LOOPBACK, tick_ms: .Some(5_000) }
+    try {
+        provide { App.Fivek(w) } { http.serve_with(port.to_u16(), options, { _ => if owner.is_empty() || cmd(["kill", "-0", owner.clone()]).run().ok { .Continue } else { .Stop } })? }
+    } catch {
+        std.sys.IoError { path, kind } => fail Trouble { message: "Could not listen on port $port: $kind $path" }
+        _ => fail Trouble { message: "The web server could not start." }
+    }
+    0
+}

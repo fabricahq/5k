@@ -1,0 +1,61 @@
+/// Small text helpers.
+namespace fivek
+
+pub fn strip_ansi(s: str) -> str {
+    if !s.contains("\u{1b}") { return s.clone() }
+    let out = std.bytes.Bytes.new()
+    let b = std.bytes.of_str(s)
+    let i: u64 = 0
+    while i < b.len() {
+        if b[i] == 27 && i + 1 < b.len() && b[i + 1] == '[' {
+            i += 2
+            while i < b.len() && !(b[i] >= '@' && b[i] <= '~') { i += 1 }
+            i += 1
+        } else {
+            out.push_byte(b[i])
+            i += 1
+        }
+    }
+    std.text.from_utf8_lossy(out.view_of())
+}
+
+pub fn tail_lines(s: str, n: u64) -> str {
+    let lines = [l.clone() for l in s.trim().lines()]
+    if lines.len() <= n { return s.trim() }
+    std.text.join(lines.slice(lines.len() - n, lines.len()), "\n")
+}
+
+/// `s` without a prefix, or `s` when it does not have it.
+pub fn after(s: str, prefix: str) -> str { std.text.strip_prefix(s, prefix) ?? s.clone() }
+
+/// Text before the first `mark`, or all of it.
+pub fn before(s: str, mark: str) -> str {
+    let at = s.find(mark) catch { std.NotFound { .. } => return s.clone() }
+    s[0..at].clone()
+}
+
+/// Text after the last `mark`, or all of it.
+pub fn after_last(s: str, mark: str) -> str {
+    let at = std.text.rfind(s, mark) catch { std.NotFound { .. } => return s.clone() }
+    s[at + mark.len()..s.len()].clone()
+}
+
+pub fn plural(n: u64, one: str) -> str { if n == 1 { "1 $one" } else { "$n ${one}s" } }
+
+pub fn clip(s: str, max: u64) -> str {
+    if s.len() <= max { s.clone() } else { "${s[0..s.floor_char_boundary(max)].trim()}…" }
+}
+
+/// `a, b and c`.
+pub fn listed(items: [str]) -> str {
+    if items.len() == 0 { return "" }
+    if items.len() == 1 { return items[0].clone() }
+    let head = [items[i].clone() for i in 0..items.len() - 1]
+    "${std.text.join(head, ", ")} and ${items[items.len() - 1]}"
+}
+
+/// How long ago, the way a person says it.
+pub fn ago(then: i64, now: i64) -> str {
+    let s = std.num.max(now - then, 0)
+    if s < 60 { "just now" } else if s < 3_600 { "${s / 60} min ago" } else if s < 86_400 { "${s / 3_600} h ago" } else if s < 172_800 { "yesterday" } else if s < 5_184_000 { "${s / 86_400} days ago" } else { "${s / 2_592_000} months ago" }
+}

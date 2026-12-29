@@ -1,0 +1,227 @@
+/// The commands. An agent uses `start`, `put`, `skip` and `done` while it reviews; people use `serve`, or the Mac app.
+namespace fivek
+
+const USAGE: str = """
+5k-pr-review shows what a change does before you read its lines.
+
+For the agent that writes a review:
+  start  [--repo DIR] [--pr N] [--base BRANCH] [--title TEXT] [--agent NAME]   begins or continues a review and says what to write
+  begin  REVIEW SECTION            says that you are working on a section
+  put    REVIEW SECTION FILE       checks a section's JSON against the code and shows it (- reads standard input)
+  skip   REVIEW SECTION REASON     says why a section has nothing to show
+  media  REVIEW FILE...            adds screenshots or recordings, for a section to name
+  done   REVIEW                    says that the review is finished
+
+For you:
+  serve  [--port 8155]             the app, at http://localhost:8155
+  list                             every review
+  sections [--repo DIR]            the sections in use, and the folder each one is in
+
+Every command takes --home DIR (where reviews are kept) and --library DIR (where the official sections are).
+"""
+
+pub struct Args { pub words: Vec<str>, pub flags: Vec<(str, str)> }
+
+fn read_args(all: [str]) -> Args {
+    let a = Args { words: [], flags: [] }
+    let i: u64 = 0
+    while i < all.len {
+        if all[i].starts_with("--") {
+            let bare = i + 1 >= all.len || all[i + 1].starts_with("--")
+            a.flags.push((after(all[i], "--"), if bare { "yes" } else { all[i + 1].clone() }))
+            i += if bare { 1 } else { 2 }
+        } else { a.words.push(all[i].clone()); i += 1 }
+    }
+    a
+}
+
+pub fn Args.get(a: Args, name: str, fallback: str) -> str { for f in a.flags { if f.0 == name { return f.1.clone() } }; fallback.clone() }
+
+fn Args.word(a: Args, i: u64, what: str) -> str fails { Trouble } {
+    if i >= a.words.len() { fail Trouble { message: "Which $what?\n$USAGE" } }
+    a.words[i].clone()
+}
+
+fn first_with(dirs: [str], name: str) -> str needs { std.sys.Fs } { for d in dirs { if exists("$d/$name") { return std.path.normalize(d) } }; "" }
+
+/// The library is a checkout, so that keeping a change can be a commit. The Mac app remembers where it is.
+fn Args.place(a: Args, me: str) -> Place needs { std.sys.Env, std.sys.Fs } fails { Trouble } {
+    let user = std.sys.Env.var("HOME") ?? "/tmp"
+    let home = a.get("home", std.sys.Env.var("FIVEK_HOME") ?? "$user/Library/Application Support/5k-pr-review")
+    let here = std.path.parent(me) ?? "."
+    let library = a.get("library", std.sys.Env.var("FIVEK_LIBRARY") ?? "")
+    if library.is_empty() { library = first_with(["$here/sections", "$here/../sections"], "order") }
+    if library.is_empty() { library = first_with([read("$home/library").trim()], "order") }
+    if library.is_empty() { fail Trouble { message: "Can't find the official sections. Pass --library with the path to this project's sections folder." } }
+    std.sys.Fs.make_dir_all("$home/reviews") ?? ()
+    Place { home, library, web: first_with(["$here/web", "$here/../Resources/web", "$here/../web"], "app.css") }
+}
+
+fn out(text: str) needs { std.sys.Stdio } { std.sys.Stdio.write_out("$text\n") ?? () }
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        let all = std.os.args()
+        let a = read_args(all)
+        let me = std.sys.Process.self_path() ?? "5k-pr-review"
+        let command = if a.words.len() > 0 { a.words[0].clone() } else { "" }
+        try {
+            match command {
+                "start" => { start(a.place(me)?, a, me)?; 0 }
+                "begin" => { mark(a.place(me)?, a.word(1, "review")?, a.word(2, "section")?, "working", "")?; 0 }
+                "skip" => { mark(a.place(me)?, a.word(1, "review")?, a.word(2, "section")?, "skipped", a.word(3, "reason")?)?; 0 }
+                "put" => { put(a.place(me)?, a.word(1, "review")?, a.word(2, "section")?, a.word(3, "file")?)?; 0 }
+                "media" => { media(a.place(me)?, a.word(1, "review")?, a.words.slice(2, a.words.len()))?; 0 }
+                "done" => { done(a.place(me)?, a.word(1, "review")?)?; 0 }
+                "list" => {
+                    for r in a.place(me)?.reviews() { out("${r.id}  ${r.standing(now())}  ${ago(r.touched, now())}  ${r.title}") }
+                    0
+                }
+                "sections" => {
+                    let dir = a.get("repo", "")
+                    for s in a.place(me)?.sections(dir) { out("${s.id}  ${s.folder}${if s.local { "  (this repository's own)" } else { "" }}\n    ${s.asks}") }
+                    0
+                }
+                "change" => { run_draft(a.place(me)?, a.word(1, "draft")?)?; 0 }
+                "serve" => serve(a.place(me)?, a, me)?
+                _ => { std.sys.Stdio.eprintln(USAGE); 2 }
+            }
+        } catch { Trouble { message } => { std.sys.Stdio.eprintln(message); 1 } }
+    }
+}
+
+fn start(p: Place, a: Args, me: str) needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { Trouble } {
+    let pull = std.num.parse_u64(a.get("pr", "0")) ?? 0
+    let r = find_change(Ask { dir: a.get("repo", "."), base: a.get("base", ""), pull, title: a.get("title", ""), agent: a.get("agent", "") }, "${p.home}/scratch")?
+    let files = changed(r.git, r.base, r.head)
+    if files.len() == 0 { fail Trouble { message: "Nothing differs from ${r.base_name}, so there is nothing to review." } }
+    std.sys.Fs.make_dir_all("${p.review_dir(r.id)}/parts") catch { std.sys.IoError { path, .. } => fail Trouble { message: "Could not write $path." } }
+    p.lock(r.id)
+    defer p.unlock(r.id)
+    let old = p.load(r.id)
+    r.started = now()
+    r.touched = r.started
+    r.looks = 1
+    let since: Vec<File> = []
+    if old is .Some(o) {
+        r.looks = o.looks + 1
+        r.seen = o.seen
+        if o.head != r.head { since = changed(r.git, o.head, r.head) } else { since = [] }
+        // Starting again from a commit that is itself unsaved work shouldn't lose a better title.
+        if a.get("title", "").is_empty() && pull == 0 && !o.title.is_empty() { r.title = o.title.clone() }
+        if r.pull == 0 { r.pull = o.pull; r.url = o.url.clone() }
+        if r.agent.is_empty() { r.agent = o.agent.clone() }
+    }
+    let paths = [f.path.clone() for f in files]
+    let todo: Vec<str> = []
+    for s in p.sections(r.dir) {
+        let was = if old is .Some(o) { o.part(s.id) } else { Part { id: s.id.clone(), state: "none" } }
+        let has_data = exists("${p.review_dir(r.id)}/parts/${s.id}.json")
+        let part = Part { id: s.id.clone(), head: was.head.clone(), recipe: was.recipe.clone(), at: was.at }
+        if !s.applies(paths) {
+            part.state = "skipped"
+            part.note = "No changed file matches ${listed(s.when)}."
+        } else if has_data && was.head == r.head && was.recipe == s.recipe_mark() {
+            part.state = "ready"
+        } else {
+            let why = if !has_data { "new" } else if was.recipe != s.recipe_mark() { "its steps changed since it was last written" } else { "the code moved since it was last written" }
+            todo.push("- `${s.id}` ${s.title}: ${s.asks}\n  Steps: ${s.folder}/section.md\n  Example: ${s.example}\n  Why now: $why${if has_data { ". Last version, to start from: ${p.review_dir(r.id)}/parts/${s.id}.json" } else { "" }}")
+        }
+        r.set(part)
+    }
+    if todo.len() == 0 { r.state = "done" }
+    p.keep(r)?
+    let set = read_settings(r.dir)
+    let sum: u64 = 0
+    let gone: u64 = 0
+    for f in files { sum += f.added; gone += f.removed }
+    out("# Review `${r.id}`, look ${r.looks}\n\n${r.title}\nRepository: ${r.dir}\nBase: ${r.base} (${r.base_name})\nHead: ${r.head}${if r.unsaved { " (includes work that isn't committed)" } else { "" }}\nSize: ${plural(files.len(), "file")}, +$sum -$gone\nPage: http://localhost:8155/r/${r.id}")
+    if since.len() > 0 {
+        out("\n## Changed since the last look\n")
+        for i in 0..std.num.min(since.len(), 60) { out("- ${since[i].path} (+${since[i].added} -${since[i].removed})") }
+        if since.len() > 60 { out("- and ${since.len() - 60} more") }
+    }
+    if !set.notes.is_empty() { out("\n## This repository asks\n\n${set.notes}") }
+    if todo.len() == 0 { out("\nEvery section is up to date. There is nothing to write."); return }
+    out("\n## Sections to write\n")
+    for t in todo { out(t) }
+    out("\nFor each one: `$me begin ${r.id} SECTION`, follow its steps, then `$me put ${r.id} SECTION FILE`.\nPoint at code only by `file`, `from` and `to`, as it is at the head (add \"side\": \"base\" for code that is gone). `put` looks up every pointer and refuses one that isn't there.\nWhen a section has nothing worth showing, `$me skip ${r.id} SECTION \"why\"`. At the end, `$me done ${r.id}`.")
+}
+
+fn known(p: Place, id: str) -> Review needs { std.sys.Fs } fails { Trouble } {
+    let .Some(r) = p.load(id) else { fail Trouble { message: "There is no review called $id. `5k-pr-review list` shows them all." } }
+    r
+}
+
+fn known_section(p: Place, r: Review, id: str) -> Section needs { std.sys.Fs } fails { Trouble } {
+    let .Some(s) = p.section(r.dir, id) else { fail Trouble { message: "There is no section called $id. This review has ${listed([x.id.clone() for x in r.parts])}." } }
+    s
+}
+
+fn mark(p: Place, id: str, section: str, state: str, note: str) needs { std.sys.Fs, std.sys.Clock } fails { Trouble } {
+    let _ = known_section(p, known(p, id)?, section)?
+    p.lock(id)
+    defer p.unlock(id)
+    let r = known(p, id)?
+    let part = r.part(section)
+    part.state = state.clone()
+    part.note = note.clone()
+    r.set(part)
+    r.touched = now()
+    r.state = "running"
+    p.keep(r)?
+}
+
+fn read_input() -> str needs { std.sys.Stdio } {
+    let all = std.sys.Stdio.read_all_bytes(16_000_000) catch { _ => return "" }
+    text_of(all)
+}
+
+fn put(p: Place, id: str, section: str, file: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio } fails { Trouble } {
+    let r = known(p, id)?
+    let s = known_section(p, r, section)?
+    let text = if file == "-" { read_input() } else { read(file) }
+    if text.trim().is_empty() { fail Trouble { message: "$file is empty or can't be read." } }
+    let problems = proof(text, r)
+    if problems.len() > 0 { fail Trouble { message: "Not shown yet. Fix ${if problems.len() == 1 { "this" } else { "these" }} and put it again:\n- ${std.text.join(problems, "\n- ")}" } }
+    p.lock(id)
+    defer p.unlock(id)
+    save("${p.review_dir(id)}/parts/${s.id}.json", text)?
+    let fresh = known(p, id)?
+    fresh.set(Part { id: s.id.clone(), state: "ready", head: r.head.clone(), recipe: s.recipe_mark(), at: now() })
+    fresh.touched = now()
+    p.keep(fresh)?
+    out("${s.title} is on the page: http://localhost:8155/r/$id/${s.id}")
+}
+
+fn media(p: Place, id: str, files: Vec<str>) needs { std.sys.Fs, std.sys.Stdio } fails { Trouble } {
+    let _ = known(p, id)?
+    for f in files {
+        let name = slug_file(after_last(f, "/"))
+        if kind_of_media(name).is_empty() { fail Trouble { message: "$f is not a picture or a recording this can show (png, jpg, gif, webp, mp4, webm)." } }
+        let to = "${p.review_dir(id)}/media/$name"
+        try {
+            std.sys.Fs.make_dir_all("${p.review_dir(id)}/media")?
+            std.sys.Fs.write(to, std.sys.Fs.read(f)?)?
+        } catch { std.sys.IoError { path, .. } => fail Trouble { message: "Could not copy $path." } }
+        out(name)
+    }
+}
+
+fn slug_file(name: str) -> str { let ext = after_last(name, "."); "${slug(std.text.strip_suffix(name, ".$ext") ?? name)}.$ext" }
+
+pub fn kind_of_media(name: str) -> str {
+    match after_last(name, ".") { "png" => "image/png", "jpg" | "jpeg" => "image/jpeg", "gif" => "image/gif", "webp" => "image/webp", "mp4" => "video/mp4", "webm" => "video/webm", _ => "" }
+}
+
+fn done(p: Place, id: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } fails { Trouble } {
+    p.lock(id)
+    defer p.unlock(id)
+    let r = known(p, id)?
+    let open = [x.id.clone() for x in r.parts if x.state == "waiting" || x.state == "working"]
+    if open.len() > 0 { fail Trouble { message: "Still to write: ${listed(open)}. Put each one, or skip it with a reason." } }
+    r.state = "done"
+    r.touched = now()
+    p.keep(r)?
+    out("Done. The review is at http://localhost:8155/r/$id")
+}

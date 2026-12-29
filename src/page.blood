@@ -1,0 +1,276 @@
+/// The pages: every review, one review, and the sections themselves.
+namespace fivek
+
+pub fn encoded(s: str) -> str { let out = ""; std.url.encode_component(mut out, s); out }
+
+/// Icons take the color of the text beside them. The strings are ours, never a visitor's.
+pub fn icon(name: str) -> html.Html {
+    let d = match name {
+        "pull" => "<circle cx=\"4.500\" cy=\"4\" r=\"1.500\"/><circle cx=\"4.500\" cy=\"12\" r=\"1.500\"/><circle cx=\"11.500\" cy=\"12\" r=\"1.500\"/><path d=\"M4.500 5.500v5M11.500 10.500V7a2.500 2.500 0 0 0-2.500-2.500H7.500M9 3L7.500 4.500 9 6\"/>"
+        "draft" => "<circle cx=\"4.500\" cy=\"4\" r=\"1.500\"/><circle cx=\"4.500\" cy=\"12\" r=\"1.500\"/><circle cx=\"11.500\" cy=\"12\" r=\"1.500\"/><path d=\"M4.500 5.500v5\"/><path d=\"M11.500 10.200V4.500\" stroke-dasharray=\"1.500 1.900\"/>"
+        "merged" => "<circle cx=\"4.500\" cy=\"4\" r=\"1.500\"/><circle cx=\"4.500\" cy=\"12\" r=\"1.500\"/><circle cx=\"11.500\" cy=\"8.500\" r=\"1.500\"/><path d=\"M4.500 5.500v5M4.500 5.500c.3 2 2.200 3 5.500 3\"/>"
+        "stack" => "<path d=\"M8 2.500l5.500 2.800L8 8.100 2.500 5.300zM2.500 8L8 10.800 13.500 8M2.500 10.700L8 13.500l5.500-2.800\"/>"
+        "folder" => "<path d=\"M2.500 12V4.500a1 1 0 0 1 1-1h2.800l1.500 1.700h4.700a1 1 0 0 1 1 1V12a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z\"/>"
+        "search" => "<circle cx=\"7\" cy=\"7\" r=\"4\"/><path d=\"M10 10l3.500 3.500\"/>"
+        "add" => "<path d=\"M8 3.500v9M3.500 8h9\"/>"
+        "done" => "<path d=\"M3.500 8.500l3 3 6-7\"/>"
+        "failed" => "<path d=\"M4.500 4.500l7 7M11.500 4.500l-7 7\"/>"
+        "waiting" => "<circle cx=\"8\" cy=\"8\" r=\"5.500\"/><path d=\"M8 5v3.200l2 1.300\"/>"
+        "working" => "<path class=\"turning\" d=\"M8 2.500A5.500 5.500 0 1 1 2.500 8\"/>"
+        "copy" => "<rect x=\"5.500\" y=\"5.500\" width=\"8\" height=\"8\" rx=\"1.500\"/><path d=\"M10.500 3.500A1 1 0 0 0 9.500 2.500H3.500a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1\"/>"
+        "out" => "<path d=\"M6.500 3.500h-3v9h9v-3M9 3h4v4M13 3L7.500 8.500\"/>"
+        "warn" => "<path d=\"M8 2.800l5.800 10.200H2.200zM8 6.800v2.700M8 11.300v.2\"/>"
+        "file" => "<path d=\"M9 2.500H4.500a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1V6zM9 2.500V6h3.500\"/>"
+        "back" => "<path d=\"M9.800 3.500L5.300 8l4.500 4.500\"/>"
+        "ai" => "<path d=\"M6.500 3.200l1.100 3.200 3.200 1.100-3.200 1.100-1.100 3.200-1.100-3.200L2.200 7.500l3.200-1.100zM12 2.200l.5 1.300 1.300.5-1.300.5-.5 1.300-.5-1.300-1.300-.5 1.300-.5zM11.800 10.600l.5 1.300 1.300.5-1.300.5-.5 1.300-.5-1.300-1.300-.5 1.300-.5z\" fill=\"currentColor\" stroke=\"none\"/>"
+        "settings" => "<path d=\"M2.500 4.500h6M11.500 4.500h2M2.500 11.500h2M7.500 11.500h6\"/><circle cx=\"10\" cy=\"4.500\" r=\"1.500\"/><circle cx=\"6\" cy=\"11.500\" r=\"1.500\"/>"
+        "grid" => "<rect x=\"2.5\" y=\"2.5\" width=\"4.5\" height=\"4.5\" rx=\"1\"/><rect x=\"9\" y=\"2.5\" width=\"4.5\" height=\"4.5\" rx=\"1\"/><rect x=\"2.5\" y=\"9\" width=\"4.5\" height=\"4.5\" rx=\"1\"/><rect x=\"9\" y=\"9\" width=\"4.5\" height=\"4.5\" rx=\"1\"/>"
+        "book" => "<path d=\"M3 3.5h3.5A1.5 1.5 0 0 1 8 5v8a1.5 1.5 0 0 0-1.5-1.5H3zM13 3.5H9.500A1.5 1.5 0 0 0 8 5v8a1.500 1.500 0 0 1 1.500-1.500H13z\"/>"
+        "shield" => "<path d=\"M8 2.200l4.800 1.800v3.700c0 3-2 5.200-4.800 6.100-2.800-.9-4.800-3.100-4.800-6.100V4z\"/><path d=\"M5.900 7.900l1.500 1.500 2.800-3\"/>"
+        "gist" => "<path d=\"M3 4h10M3 8h10M3 12h6\"/>"
+        "flow" => "<circle cx=\"3.800\" cy=\"4\" r=\"1.600\"/><circle cx=\"8\" cy=\"12\" r=\"1.600\"/><circle cx=\"12.200\" cy=\"4\" r=\"1.600\"/><path d=\"M4.500 5.400L7.300 10.600M8.700 10.600L11.500 5.400\"/>"
+        "data" => "<ellipse cx=\"8\" cy=\"4.200\" rx=\"4.800\" ry=\"1.800\"/><path d=\"M3.200 4.200v7.600c0 1 2.100 1.800 4.800 1.800s4.800-.8 4.800-1.800V4.200M3.200 8c0 1 2.100 1.800 4.800 1.800s4.800-.8 4.800-1.800\"/>"
+        "plug" => "<path d=\"M5.500 2.500v3M10.500 2.500v3M3.800 5.500h8.400v2.300a4.200 4.200 0 0 1-8.400 0zM8 12v2\"/>"
+        "screen" => "<rect x=\"2.500\" y=\"3\" width=\"11\" height=\"8\" rx=\"1.500\"/><path d=\"M6 13.500h4\"/>"
+        "fork" => "<path d=\"M8 13.500V9M8 9L3.500 4.500M8 9l4.500-4.500M3.500 7.500v-3h3M9.500 4.500h3v3\"/>"
+        "proof" => "<path d=\"M8 2.200l4.800 1.800v3.700c0 3-2 5.200-4.800 6.100-2.800-.9-4.800-3.100-4.800-6.100V4z\"/><path d=\"M5.900 7.900l1.500 1.500 2.800-3\"/>"
+        "loose" => "<path d=\"M3 5c3-3 4 4 7 1M3 10c2.500-2.500 4 3.500 6.500.500\"/><path d=\"M11.800 10.500h.1M13.600 10.500h.1\"/>"
+        "section" => "<rect x=\"3\" y=\"3\" width=\"10\" height=\"10\" rx=\"2\"/><path d=\"M3 6.500h10\"/>"
+        "edit" => "<path d=\"M10.300 3.200l2.500 2.500-7 7-3.100.600.600-3.100zM8.700 4.800l2.500 2.500\"/>"
+        "up" => "<path d=\"M8 12.500v-9M4.500 7L8 3.500 11.500 7\"/>"
+        "down" => "<path d=\"M8 3.500v9M4.500 9L8 12.500 11.500 9\"/>"
+        "eye" => "<path d=\"M1.800 8S4 4 8 4s6.200 4 6.200 4S12 12 8 12 1.800 8 1.800 8z\"/><circle cx=\"8\" cy=\"8\" r=\"1.800\"/>"
+        "off" => "<circle cx=\"8\" cy=\"8\" r=\"5.200\"/><path d=\"M4.400 11.600l7.200-7.200\"/>"
+        "skip" => "<path d=\"M4 8h8\"/>"
+        "quiet" => "<circle cx=\"8\" cy=\"8\" r=\"5.500\" stroke-dasharray=\"2 2.300\"/>"
+        _ => "<rect x=\"3\" y=\"3\" width=\"10\" height=\"10\" rx=\"2\"/><path d=\"M3 6.500h10\"/>"
+    }
+    html.Html.raw_trusted("<svg class=\"i\" viewBox=\"0 0 16 16\" aria-hidden=\"true\">$d</svg>")
+}
+
+pub fn shell(title: str, side: html.Html, body: html.Html, stamp: str) -> html.Html {
+    html"""
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>$title</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
+</head>
+<body data-stamp="$stamp">
+<a class="skip" href="#main">Skip to content</a>
+$side
+$body
+<div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
+"""
+}
+
+fn nav_link(href: str, glyph: str, label: str, count: str, on: bool) -> html.Html {
+    html"<a href=\"$href\" aria-current=\"${if on { "page" } else { "false" }}\">${icon(glyph)}<span>$label</span><span class=\"n\">$count</span></a>"
+}
+
+fn front_side(on: str, reviews: [Review], now: i64) -> html.Html {
+    let going = 0u64
+    for r in reviews { if r.standing(now) == "running" { going += 1 } }
+    html"""
+<header class="side">
+<a class="brand" href="/"><img src="/icon.svg" alt="" width="18" height="18">5k-pr-review</a>
+<nav id="nav" data-live>${nav_link("/", "pull", "Reviews", if going > 0 { "$going running" } else { "" }, on == "reviews")}${nav_link("/sections", "stack", "Sections", "", on == "sections")}</nav>
+</header>
+"""
+}
+
+fn tally(r: Review) -> (u64, u64) {
+    let made: u64 = 0
+    let all: u64 = 0
+    for x in r.parts { if x.state != "skipped" { all += 1; if x.state == "ready" { made += 1 } } }
+    (made, all)
+}
+
+fn review_row(r: Review, now: i64) -> html.Html {
+    let (made, all) = tally(r)
+    let standing = r.standing(now)
+    let busy = ""
+    for x in r.parts { if x.state == "working" { busy = x.id.clone() } }
+    let state = match standing {
+        "running" => html"<span class=\"state go\">${icon("working")}$made of $all sections</span>"
+        "quiet" => html"<span class=\"state care\">${icon("quiet")}Stopped at $made of $all</span>"
+        "ready" => html"<span class=\"state go\"><i class=\"dot\"></i>Ready to read</span>"
+        _ => html"<span class=\"state soft\">Read</span>"
+    }
+    let number = if r.pull > 0 { html"<span>#${r.pull}</span>" } else { html"" }
+    let looks = if r.looks > 1 { html"<span>look ${r.looks}</span>" } else { html"" }
+    html"<a class=\"row\" href=\"/r/${r.id}\"><span class=\"mark\">${icon(if r.pull > 0 { "pull" } else { "draft" })}</span><span class=\"t\">${r.title}</span>$state<span class=\"m\">$number<span>${after_last(r.repo, "/")}</span><span class=\"code\">${r.branch}</span>$looks<span>${ago(r.touched, now)}</span></span></a>"
+}
+
+fn review_group(title: str, about: str, list: [Review], now: i64) -> html.Html {
+    if list.len == 0 { return html"" }
+    let rows = [review_row(r, now) for r in list]
+    html"<section class=\"group\"><h2>$title<span class=\"n\">${list.len}</span><span class=\"quiet\">$about</span></h2><div class=\"rows\">$rows</div></section>"
+}
+
+pub fn home_page(reviews: [Review], now: i64, stamp: str) -> html.Html {
+    let running: Vec<Review> = []
+    let ready: Vec<Review> = []
+    let quiet: Vec<Review> = []
+    let read_already: Vec<Review> = []
+    for r in reviews { match r.standing(now) { "running" => running.push(r.clone()), "ready" => ready.push(r.clone()), "quiet" => quiet.push(r.clone()), _ => read_already.push(r.clone()) } }
+    let list = if reviews.len == 0 {
+        html"<div class=\"empty\"><h2>No reviews yet</h2><p>In a repository, ask your agent for one:</p><pre class=\"say\">/5k-pr-review</pre><p class=\"quiet\">It works on a pull request, a branch, or work you haven't committed yet. Each one shows up here as it is written.</p></div>"
+    } else {
+        html"${review_group("Running", "", running.view_of(), now)}${review_group("Ready to read", "", ready.view_of(), now)}${review_group("Stopped early", "The agent has said nothing for a while.", quiet.view_of(), now)}${review_group("Read", "", read_already.view_of(), now)}"
+    }
+    shell(if ready.len() > 0 { "(${ready.len()}) 5k-pr-review" } else { "5k-pr-review" }, front_side("reviews", reviews, now), html"<main id=\"main\"><div class=\"page\"><h1>Reviews</h1><div id=\"reviews\" data-live>$list</div></div></main>", stamp)
+}
+
+/// How a section stands, as a small picture beside its name.
+fn part_mark(part: Part, r: Review, s: Section) -> html.Html {
+    match part.state {
+        "ready" => if part.head != r.head || part.recipe != s.recipe_mark() { html"<span class=\"st care\" title=\"Written before the latest change\">${icon("waiting")}</span>" } else { html"" }
+        "working" => html"<span class=\"st go\" title=\"Being written\">${icon("working")}</span>"
+        "skipped" => html"<span class=\"st soft\" title=\"${part.note}\">${icon("skip")}</span>"
+        _ => html"<span class=\"st soft\" title=\"Not written yet\">${icon("quiet")}</span>"
+    }
+}
+
+pub struct Open { pub review: Review, pub sections: Vec<Section>, pub on: str, pub drafts: Vec<Draft>, pub doing: str, pub now: i64, pub stamp: str, pub frame: str, pub draft_frame: str, pub behind: u64 }
+
+pub fn review_page(o: Open) -> html.Html {
+    let r = o.review.clone()
+    let nav: Vec<html.Html> = []
+    let here: Option<Section> = .None
+    for s in o.sections {
+        let on = s.id == o.on
+        if on { here = .Some(s.clone()) }
+        let part = r.part(s.id)
+        let off = if part.state == "skipped" { "faint" } else { "" }
+        nav.push(html"<a class=\"$off\" href=\"/r/${r.id}/${s.id}\" aria-current=\"${if on { "page" } else { "false" }}\">${icon(s.icon)}<span>${s.title}</span>${part_mark(part, r, s)}</a>")
+    }
+    for d in o.drafts { if d.section.is_empty() { nav.push(html"<a href=\"/r/${r.id}/new.${d.id}\" aria-current=\"${if o.on == "new.${d.id}" { "page" } else { "false" }}\">${icon("add")}<span>New section</span><span class=\"st go\">${icon(if d.state == "working" { "working" } else { "edit" })}</span></a>") } }
+    let where = if r.pull > 0 { html"<a class=\"out\" href=\"${r.url}\" target=\"_blank\" rel=\"noopener\">#${r.pull} on GitHub ${icon("out")}</a>" } else { html"<span class=\"code\">${r.branch}</span>" }
+    let (made, all) = tally(r)
+    let standing = match r.standing(o.now) { "running" => html"<p class=\"state go\">${icon("working")}Writing, $made of $all</p>", "quiet" => html"<p class=\"state care\">${icon("quiet")}Stopped at $made of $all</p>", _ => html"" }
+    let moved = if o.behind > 0 { html"<p class=\"moved\">${plural(o.behind, "commit")} since this was written.<button type=\"button\" class=\"link\" data-copy=\"/5k-pr-review\">Copy the command to look again</button></p>" } else if r.unsaved { html"<p class=\"quiet small\">Includes work that isn't committed.</p>" } else { html"" }
+    let foot = if r.standing(o.now) == "ready" { html"<button class=\"plain\" type=\"button\" data-post=\"/api/read/${r.id}\">${icon("done")}Mark as read</button>" } else { html"" }
+    let side = html"""
+<header class="side">
+<a class="back" href="/">${icon("back")}Reviews</a>
+<div class="about" id="about" data-live><h1>${r.title}</h1><p class="quiet small">${after_last(r.repo, "/")} · $where</p>$standing$moved</div>
+<nav id="nav" data-live>$nav</nav>
+<button class="add" type="button" id="add-section">${icon("add")}Add a section</button>
+<div class="foot" id="foot" data-live>$foot</div>
+</header>
+"""
+    let body = if o.on.starts_with("new.") || (o.on == "new") { new_section(o) } else { match move here { .Some(s) => section_body(o, s), .None => html"<main id=\"main\"><div class=\"empty\"><h2>Nothing here</h2><p>This review has no such section.</p></div></main>" } }
+    shell("${r.title} - 5k-pr-review", side, body, o.stamp)
+}
+
+fn section_body(o: Open, s: Section) -> html.Html {
+    let r = o.review.clone()
+    let part = r.part(s.id)
+    let mine: Option<Draft> = .None
+    for d in o.drafts { if d.section == s.id { mine = .Some(d.clone()) } }
+    let note = if part.state == "ready" && part.head != r.head { html"<p class=\"note\">${icon("waiting")}Written before the latest change to the code.</p>" } else if part.state == "ready" && part.recipe != s.recipe_mark() { html"<p class=\"note\">${icon("waiting")}The section's steps changed since this was written. The next look brings it up to date.</p>" } else { html"" }
+    let body = if part.state == "ready" || !o.draft_frame.is_empty() { html"<iframe id=\"view\" title=\"${s.title}\" sandbox=\"allow-scripts\" data-src=\"${o.frame}\" data-draft=\"${o.draft_frame}\"></iframe>" } else {
+        match part.state {
+            "working" => html"<div class=\"empty\"><h2>Being written</h2><p>It appears here as soon as the agent is done with it.</p></div>"
+            "skipped" => html"<div class=\"empty\"><h2>Nothing to show</h2><p>${part.note}</p></div>"
+            _ => html"<div class=\"empty\"><h2>Not written yet</h2><p>The agent writes the sections one after another. This page keeps itself up to date.</p></div>"
+        }
+    }
+    let own = if s.local { html"<span class=\"label\">Only ${after_last(r.repo, "/")}</span>" } else { html"" }
+    html"""
+<main id="main" class="reader">
+<div class="top"><div><h2>${s.title}$own</h2><p class="quiet">${s.asks}</p></div><button class="soft" type="button" id="open-change" aria-expanded="false" aria-controls="change">${icon("edit")}<span>Change this section</span></button></div>
+<div id="note" data-live>$note</div>
+<div class="stage" id="stage">$body</div>
+</main>
+${change_panel(o, s.id, s.title, mine)}
+"""
+}
+
+fn new_section(o: Open) -> html.Html {
+    let mine: Option<Draft> = .None
+    for d in o.drafts { if o.on == "new.${d.id}" { mine = .Some(d.clone()) } }
+    let body = if !o.draft_frame.is_empty() { html"<iframe id=\"view\" title=\"New section\" sandbox=\"allow-scripts\" data-src=\"\" data-draft=\"${o.draft_frame}\"></iframe>" } else { html"<div class=\"empty\"><h2>${if mine is .Some(_) { "Being written" } else { "A new section" }}</h2><p>${if mine is .Some(_) { "Claude is reading the code and writing the section for this review. That takes a few minutes." } else { "Say what you want to see. Claude writes it for this review first, so you can judge it on real code before it becomes part of every review." }}</p></div>" }
+    html"""
+<main id="main" class="reader">
+<div class="top"><div><h2>New section</h2><p class="quiet">Not part of any review until you keep it.</p></div></div>
+<div class="stage" id="stage">$body</div>
+</main>
+${change_panel(o, "", "New section", mine)}
+"""
+}
+
+/// Where a section is changed by asking: the request, what came of it, and the choice to keep it.
+fn change_panel(o: Open, section: str, title: str, draft: Option<Draft>) -> html.Html {
+    let repo = after_last(o.review.repo, "/")
+    let state = if draft is .Some(d) { d.state.clone() } else { "" }
+    let id = if draft is .Some(d) { d.id.clone() } else { "" }
+    let talk: Vec<html.Html> = []
+    if draft is .Some(d) {
+        for x in d.said { talk.push(match x.who { "you" => html"<li class=\"you\">${x.text}</li>", "claude" => html"<li class=\"claude\">${md_text(x.text)}</li>", _ => html"<li class=\"trouble\">${icon("warn")}<span>${x.text}</span></li>" }) }
+        if d.state == "working" { talk.push(html"<li class=\"doing\">${icon("working")}${o.doing}</li>") }
+    }
+    let choice = if state == "ready" { html"""
+<div class="choice">
+<div class="seg" role="group" aria-label="Show"><button type="button" data-show="now" ${if section.is_empty() { html"hidden" } else { html"" }}>Now</button><button type="button" data-show="draft" aria-pressed="true">Draft</button></div>
+<button class="go" type="button" data-post="/api/draft/$id/keep">Keep${if draft is .Some(d) { if d.scope == "repo" { " for $repo" } else { " for every review" } } else { "" }}</button>
+<button class="plain" type="button" data-post="/api/draft/$id/discard">Discard</button>
+</div>
+<details class="files" id="files"><summary>What changed in its files</summary><div data-diff="/api/draft/$id/diff"></div></details>
+""" } else if state == "failed" { html"<div class=\"choice\"><button class=\"plain\" type=\"button\" data-post=\"/api/draft/$id/discard\">Discard</button></div>" } else { html"" }
+    let hint = if state.is_empty() { if section.is_empty() { "Such as: a section that lists every new setting and what happens when it is missing" } else { "Such as: group these by feature, and drop the counts" } } else { "Ask for another change" }
+    let scope = if state.is_empty() { html"<fieldset class=\"scope\"><legend>Use it for</legend><label><input type=\"radio\" name=\"scope\" value=\"library\" checked><span>Every review</span></label><label><input type=\"radio\" name=\"scope\" value=\"repo\"><span>Only $repo</span></label></fieldset>" } else { html"" }
+    let form = if state == "working" { html"<button class=\"plain\" type=\"button\" data-post=\"/api/draft/$id/discard\">Stop</button>" } else { html"<form id=\"ask\" data-section=\"$section\" data-draft=\"$id\"><textarea id=\"ask-text\" rows=\"${if state.is_empty() { "4" } else { "2" }}\" placeholder=\"$hint\" aria-label=\"What should be different\"></textarea>$scope<button class=\"${if state == "ready" { "plain" } else { "go" }}\" type=\"submit\">${if state.is_empty() { if section.is_empty() { "Write it" } else { "Change it" } } else { "Ask again" }}</button></form>" }
+    html"""
+<aside id="change" data-state="$state" ${if state.is_empty() && !section.is_empty() { html"hidden" } else { html"" }}>
+<div class="head"><h2>${if section.is_empty() { "Add a section" } else { "Change this section" }}</h2><button class="x" type="button" id="close-change" aria-label="Close">${icon("failed")}</button></div>
+<div id="talk" data-live data-draft-state="$state"><ol class="talk">$talk</ol>$choice$form</div>
+</aside>
+"""
+}
+
+pub fn md_text(text: str) -> html.Html { html.Html.raw_trusted(md.to_html(text)) }
+
+pub fn sections_page(on: [Section], off: [Section], history: [Change], library: str, now: i64, reviews: [Review], stamp: str) -> html.Html {
+    let rows: Vec<html.Html> = []
+    let last = on.len
+    for i in 0..on.len {
+        let s = on[i].clone()
+        rows.push(html"<div class=\"row\"><span class=\"mark\">${icon(s.icon)}</span><a class=\"t\" href=\"/sections/${s.id}\">${s.title}</a><span class=\"acts\"><button type=\"button\" title=\"Move up\" aria-label=\"Move ${s.title} up\" data-post=\"/api/section/${s.id}/up\" ${if i == 0 { html"disabled" } else { html"" }}>${icon("up")}</button><button type=\"button\" title=\"Move down\" aria-label=\"Move ${s.title} down\" data-post=\"/api/section/${s.id}/down\" ${if i + 1 == last { html"disabled" } else { html"" }}>${icon("down")}</button><button type=\"button\" title=\"Turn off\" aria-label=\"Turn off ${s.title}\" data-post=\"/api/section/${s.id}/off\">${icon("off")}</button></span><span class=\"m\">${s.asks}</span></div>")
+    }
+    let spare: Vec<html.Html> = [html"<div class=\"row\"><span class=\"mark\">${icon(s.icon)}</span><a class=\"t\" href=\"/sections/${s.id}\">${s.title}</a><span class=\"acts\"><button type=\"button\" class=\"wide\" data-post=\"/api/section/${s.id}/on\">Turn on</button></span><span class=\"m\">${s.asks}</span></div>" for s in off]
+    let more = if off.len > 0 { html"<section class=\"group\"><h2>Turned off<span class=\"n\">${off.len}</span></h2><div class=\"rows\">$spare</div></section>" } else { html"" }
+    shell("Sections - 5k-pr-review", front_side("sections", reviews, now), html"""
+<main id="main"><div class="page"><h1>Sections</h1><p class="lead">What every review is made of, in this order. To change one, open it in a review and say what should be different, or have any agent edit its folder.</p>
+<div id="sections" data-live><section class="group"><div class="rows">$rows</div></section>$more${history_list(history, now)}</div>
+<p class="quiet small foot-note">They live in <button type="button" class="link code" data-copy="$library">$library</button>. A repository can add its own in <span class="code">$OWN/sections</span>.</p></div></main>
+""", stamp)
+}
+
+fn history_list(history: [Change], now: i64) -> html.Html {
+    if history.len == 0 { return html"" }
+    let rows: Vec<html.Html> = [html"<li><span>${c.words}</span><span class=\"quiet\">${ago(c.at, now)}</span><button type=\"button\" class=\"link\" data-post=\"/api/undo/${c.commit}\">Undo</button></li>" for c in history]
+    html"<section class=\"group\"><h2>Changes</h2><ul class=\"history\">$rows</ul></section>"
+}
+
+pub fn section_page(s: Section, frame: str, history: [Change], now: i64, reviews: [Review], stamp: str) -> html.Html {
+    let view = if frame.is_empty() { html"" } else { html"<h2>With its example</h2><div class=\"stage boxed\"><iframe id=\"view\" title=\"${s.title}\" sandbox=\"allow-scripts\" data-src=\"$frame\" data-draft=\"\"></iframe></div>" }
+    shell("${s.title} - 5k-pr-review", front_side("sections", reviews, now), html"""
+<main id="main"><div class="page"><p class="crumb"><a href="/sections">Sections</a></p><h1>${s.title}</h1><p class="lead">${s.asks}</p>
+$view
+<details class="steps" id="steps"><summary>The steps an agent follows</summary><div class="prose">${md_text(s.recipe)}</div></details>
+<div id="sections" data-live>${history_list(history, now)}</div>
+<p class="quiet small foot-note"><button type="button" class="link code" data-copy="${s.folder}">${s.folder}</button></p></div></main>
+""", stamp)
+}
+
+pub fn missing_page(reviews: [Review], now: i64) -> html.Html {
+    shell("5k-pr-review", front_side("", reviews, now), html"<main id=\"main\"><div class=\"empty\"><h2>Nothing here</h2><p>It may have been removed. <a href=\"/\">See all reviews</a>.</p></div></main>", "")
+}

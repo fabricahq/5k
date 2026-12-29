@@ -1,0 +1,7 @@
+{
+  "checks": [{ "name": "unit", "result": "pass" }, { "name": "browser", "result": "fail", "note": "A date test fails on the last day of the month. It fails on `main` too.", "caused": false }],
+  "claims": [
+    { "says": "The payments always add up to the total", "state": "proven", "by": [{ "name": "adds up for any total and any number of payments", "file": "billing/split.test.ts", "from": 8, "text": "test(\"adds up for any total and any number of payments\", () => {\n  for (const [total, n] of cases) {\n    expect(sum(split(total, n))).toBe(total);\n  }\n});" }] },
+    { "says": "An invoice that is paid can't be split", "state": "unproven", "gap": "The code refuses it, but no test tries.", "by": [] }
+  ]
+}

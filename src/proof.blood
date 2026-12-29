@@ -1,0 +1,47 @@
+/// Holds what an agent wrote against the code. A section may point at code only by file and line, and every pointer is
+/// looked up in Git before the section is accepted, so a page never shows a place that isn't there.
+namespace fivek
+
+struct Seen { files: Map<str, u64>, problems: Vec<str> }
+
+fn lines_in(text: str) -> u64 { let n = text.lines().len(); n }
+
+fn number(v: std.json.Value, key: str) -> u64 { let x = v.get_view(key) ?? return 0; x.as_u64() ?? 0 }
+fn word(v: std.json.Value, key: str) -> str { let x = v.get_view(key) ?? return ""; x.as_str() ?? "" }
+
+fn look_at(v: std.json.Value, path: str, r: Review, mut seen: Seen) needs { std.sys.Process } {
+    match v {
+        .Object { .. } => {
+            let file = word(v, "file")
+            // Examples carry their code with them, in `text`, and point at nothing.
+            if !file.is_empty() && word(v, "text").is_empty() {
+                let old = word(v, "side") == "base"
+                let commit = if old { r.base.clone() } else { r.head.clone() }
+                let name = "${if old { "base" } else { "head" }}:$file"
+                let known = seen.files.lookup(name)
+                let count = if known is .Some(n) { n } else {
+                    let c = if file_at(r.git, commit, file) is .Some(text) { lines_in(text) } else { 0 }
+                    seen.files.insert(name.clone(), c)
+                    c
+                }
+                let a = number(v, "from")
+                let b = number(v, "to")
+                if count == 0 { seen.problems.push("$path: there is no $file at the ${if old { "base" } else { "head" }}.") }
+                else if a > 0 && (b < a || b > count) { seen.problems.push("$path: lines $a to $b of $file. The file has $count lines.") }
+                else if b > 0 && b - a > 80 { seen.problems.push("$path: ${b - a + 1} lines of $file is too much to read at once. Show 80 or fewer.") }
+            }
+            if v is .Object { keys, .. } { for i in 0..v.len() { if v.get_view(keys[i]) is .Some(x) { look_at(x, "$path.${keys[i]}", r, mut seen) } } }
+        }
+        .List { .. } => { for i in 0..v.len() { if v.at_view(i) is .Some(x) { look_at(x, "$path[$i]", r, mut seen) } } }
+        _ => {}
+    }
+}
+
+/// What is wrong with a section's data, or nothing.
+pub fn proof(text: str, r: Review) -> Vec<str> needs { std.sys.Process } {
+    let v = std.json.Value.parse(text) catch { std.json.Bad { .. } => return ["This is not valid JSON."] }
+    if !v.is_object() { return ["The top level must be an object."] }
+    let seen = Seen { files: Map.new<str, u64>(), problems: [] }
+    look_at(v, "data", r, mut seen)
+    seen.problems.clone()
+}

@@ -1,0 +1,147 @@
+/// Looking at a change through Git: where it starts, where it ends, and what is in between. Work that isn't committed
+/// counts, so a review can run at any point while a feature is being built.
+namespace fivek
+
+@derive(Eq, Show, std.Json)
+pub struct File { pub path: str, pub was: str = "", pub added: u64 = 0, pub removed: u64 = 0, pub status: str = "changed", pub kind: str = "code" }
+
+pub fn at_git(dir: str, args: [str]) -> Cmd {
+    let c = cmd(["git", "--git-dir", dir.clone(), "-c", "core.quotePath=false", "-c", "diff.noprefix=false", "-c", "diff.mnemonicPrefix=false", "-c", "diff.renames=true"])
+    for a in args { c.argv.push(a.clone()) }
+    c
+}
+
+/// What a file is, by its name. Rough on purpose: it only decides what to count apart.
+pub fn kind_of(path: str) -> str {
+    let name = after_last(path, "/")
+    if path.contains(".generated.") || path.contains("/generated/") || path.contains("/gen/") || name == "go.sum" || name.ends_with(".lock") || name == "package-lock.json" || name.contains("_gen.") { return "generated" }
+    if name.contains("_test.") || name.contains(".test.") || name.contains(".spec.") || path.starts_with("test/") || path.contains("/test/") || path.contains("/tests/") || path.contains("__tests__") || path.contains("/testdata/") || name.starts_with("test_") { return "test" }
+    if name.ends_with(".md") || name.ends_with(".mdx") || name.ends_with(".txt") || path.starts_with("docs/") || path.starts_with("_docs/") { return "docs" }
+    "code"
+}
+
+/// Every changed file between two commits.
+pub fn changed(git: str, base: str, head: str) -> Vec<File> needs { std.sys.Process } {
+    if !is_ref(base) || !is_ref(head) { return [] }
+    let out: Vec<File> = []
+    let names = at_git(git, ["diff", "--name-status", "-z", "-M", base.clone(), head.clone()]).run().out.split("\0")
+    let i: u64 = 0
+    while i + 1 < names.len() {
+        let code = names[i].clone()
+        if code.starts_with("R") || code.starts_with("C") {
+            if i + 2 >= names.len() { break }
+            out.push(File { path: names[i + 2].clone(), was: names[i + 1].clone(), status: "moved", kind: kind_of(names[i + 2]) })
+            i += 3
+        } else {
+            out.push(File { path: names[i + 1].clone(), status: if code == "A" { "new" } else if code == "D" { "removed" } else { "changed" }, kind: kind_of(names[i + 1]) })
+            i += 2
+        }
+    }
+    // Counts come from a second list in the same order; with -z a renamed file has its two names after an empty one.
+    let counts = at_git(git, ["diff", "--numstat", "-z", "-M", base.clone(), head.clone()]).run().out.split("\0")
+    let n: u64 = 0
+    let at: u64 = 0
+    while at < counts.len() && n < out.len() {
+        let cells = counts[at].split("\t")
+        if cells.len() < 3 { break }
+        out[n].added = std.num.parse_u64(cells[0]) ?? 0
+        out[n].removed = std.num.parse_u64(cells[1]) ?? 0
+        at += if cells[2].is_empty() { 3 } else { 1 }
+        n += 1
+    }
+    out
+}
+
+/// A file as it is at a commit.
+pub fn file_at(git: str, commit: str, path: str) -> Option<str> needs { std.sys.Process } {
+    if !is_ref(commit) || path.is_empty() || path.starts_with("-") || path.contains("\n") { return .None }
+    let r = at_git(git, ["show", "$commit:$path"]).run()
+    if r.ok { .Some(r.out.clone()) } else { .None }
+}
+
+/// The working folder as a commit nobody sees: tracked and new files alike, leaving the index and the branch alone.
+fn snapshot(dir: str, git: str, id: str, scratch: str) -> str needs { std.sys.Process, std.sys.Fs } fails { Trouble } {
+    std.sys.Fs.make_dir_all(scratch) catch { std.sys.IoError { .. } => fail Trouble { message: "Could not write in $scratch." } }
+    let index = "$scratch/$id.index"
+    std.sys.Fs.remove(index) ?? ()
+    let _ = git_in(dir, ["read-tree", "HEAD"]).with_env("GIT_INDEX_FILE", index).text()?
+    let _ = git_in(dir, ["add", "-A", "--", "."]).with_env("GIT_INDEX_FILE", index).text()?
+    let tree = git_in(dir, ["write-tree"]).with_env("GIT_INDEX_FILE", index).text()?.trim()
+    std.sys.Fs.remove(index) ?? ()
+    let made = git_in(dir, ["-c", "user.name=5k-pr-review", "-c", "user.email=5k-pr-review@localhost", "commit-tree", tree, "-p", "HEAD", "-m", "Work in progress, as 5k-pr-review saw it"]).text()?.trim()
+    // A ref of its own keeps Git from cleaning it up. Branches, tags and pushes never include it.
+    let _ = at_git(git, ["update-ref", "refs/5k-pr-review/$id", made.clone()]).text()?
+    made
+}
+
+pub fn git_in(dir: str, args: [str]) -> Cmd {
+    let c = cmd(["git", "-C", dir.clone(), "-c", "core.quotePath=false"])
+    for a in args { c.argv.push(a.clone()) }
+    c
+}
+
+fn said(dir: str, args: [str]) -> str needs { std.sys.Process } { let r = git_in(dir, args).run(); if r.ok { r.out.trim() } else { "" } }
+
+@derive(std.Json) struct PullInfo { number: u64 = 0, title: str = "", url: str = "", baseRefName: str = "", headRefName: str = "", headRefOid: str = "" }
+
+pub struct Ask { pub dir: str, pub base: str = "", pub pull: u64 = 0, pub title: str = "", pub agent: str = "" }
+
+/// Works out what to review. For a pull request the commits are fetched and the checkout stays as it is; otherwise it is
+/// the current branch with whatever isn't committed yet.
+pub fn find_change(ask: Ask, scratch: str) -> Review needs { std.sys.Process, std.sys.Fs } fails { Trouble } {
+    let dir = said(ask.dir, ["rev-parse", "--show-toplevel"])
+    if dir.is_empty() { fail Trouble { message: "${ask.dir} is not in a Git repository." } }
+    let git = said(dir, ["rev-parse", "--path-format=absolute", "--git-common-dir"])
+    let remote = said(dir, ["remote", "get-url", "origin"])
+    let repo = if remote.is_empty() { after_last(dir, "/") } else { repo_name(remote) }
+    let set = read_settings(dir)
+    let r = Review { repo: repo.clone(), dir: dir.clone(), git: git.clone(), agent: ask.agent.clone() }
+
+    let info = PullInfo {}
+    if ask.pull > 0 {
+        let answer = cmd(["gh", "pr", "view", "${ask.pull}", "--json", "number,title,url,baseRefName,headRefName,headRefOid"]).in_dir(dir).within(1).text()?
+        info = std.json.decode<PullInfo>(answer) catch { std.json.Bad { .. } => fail Trouble { message: "GitHub's answer about pull request ${ask.pull} could not be read." } }
+        if !is_ref(info.baseRefName) || !is_ref(info.headRefOid) { fail Trouble { message: "Pull request ${ask.pull} has a branch name Git might misread." } }
+        let _ = git_in(dir, ["fetch", "--quiet", "origin", "refs/pull/${ask.pull}/head", "+refs/heads/${info.baseRefName}:refs/remotes/origin/${info.baseRefName}"]).within(5).text()?
+        r.pull = info.number
+        r.url = info.url.clone()
+        r.branch = info.headRefName.clone()
+        r.head = info.headRefOid.clone()
+        r.title = info.title.clone()
+    } else {
+        r.branch = said(dir, ["branch", "--show-current"])
+        if r.branch.is_empty() { r.branch = clip_to(said(dir, ["rev-parse", "HEAD"]), 9) }
+        r.head = said(dir, ["rev-parse", "HEAD"])
+    }
+    r.id = slug("${after_last(repo, "/")}-${r.branch}")
+
+    let wanted = if !ask.base.is_empty() { ask.base.clone() } else if ask.pull > 0 { info.baseRefName.clone() } else if !set.base.is_empty() { set.base.clone() } else { default_branch(dir) }
+    if !is_ref(wanted) { fail Trouble { message: "\"$wanted\" can't be the base of a review." } }
+    r.base_name = wanted.clone()
+    let from = if !said(dir, ["rev-parse", "--verify", "--quiet", "refs/remotes/origin/$wanted"]).is_empty() { "refs/remotes/origin/$wanted" } else { wanted.clone() }
+    r.base = said(dir, ["merge-base", from.clone(), r.head.clone()])
+    if r.base.is_empty() { fail Trouble { message: "There is no common commit between $wanted and ${r.branch}." } }
+
+    if ask.pull == 0 && !said(dir, ["status", "--porcelain"]).is_empty() {
+        r.head = snapshot(dir, git, r.id, scratch)?
+        r.unsaved = true
+    }
+    if !ask.title.is_empty() { r.title = ask.title.clone() }
+    if r.title.is_empty() { r.title = said(dir, ["log", "-1", "--format=%s", "HEAD"]) }
+    r
+}
+
+pub fn default_branch(dir: str) -> str needs { std.sys.Process } {
+    let named = after_last(said(dir, ["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"]), "refs/remotes/origin/")
+    if !named.is_empty() { return named }
+    for b in ["main", "master"] { if !said(dir, ["rev-parse", "--verify", "--quiet", b.clone()]).is_empty() { return b.clone() } }
+    "main"
+}
+
+/// `git@github.com:owner/name.git` and `https://github.com/owner/name` as `owner/name`.
+pub fn repo_name(url: str) -> str {
+    let bare = std.text.strip_suffix(url.trim(), ".git") ?? url.trim()
+    let parts = bare.replace(":", "/").split("/")
+    if parts.len() < 2 { return bare }
+    "${parts[parts.len() - 2]}/${parts[parts.len() - 1]}"
+}
